@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "xnye.chi3d",
+  "name": "chi3d",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.0",
+  "type": "script_js",
+  "author": "xnye",
+  "description": "Offline 3D reference and posing studio for ReveriePaint: articulated mannequin, procedural forms, clay/toon/wireframe shading, floating reference mini-window, and smart layer stamping.",
+  "license": "MIT",
+  "homepage": "https://github.com/Xnye/chi3d",
+  "category": "Reference",
+  "tags": [
+    "3d",
+    "pose",
+    "mannequin",
+    "reference",
+    "lighting"
+  ],
+  "permissions": [
+    "document_meta",
+    "layer_write",
+    "file_io"
+  ],
+  "script": "scripts/main.js",
+  "icon": "icon.png",
+  "readme": "README.md",
+  "i18n": {
+    "zh-CN": "i18n/zh-CN.json"
+  },
+  "panels": [
+    {
+      "id": "studio",
+      "name": "chi3d 3D Studio",
+      "description": "3D pose mannequin, primitives, lighting & reference floating window",
+      "icon": "icon.png",
+      "html": "ui/studio.html",
+      "width": 340,
+      "height": 480
+    }
+  ],
+  "actions": [
+    {
+      "id": "openStudio",
+      "name": "Open chi3d Studio",
+      "description": "Open the chi3d 3D posing and reference panel",
+      "entry": "actionOpenStudio"
+    },
+    {
+      "id": "toggleRefMode",
+      "name": "Toggle Reference Mini-Window",
+      "description": "Switch between Workshop Mode and compact Reference Mini-Window",
+      "entry": "actionToggleRefMode"
+    }
+  ]
+}

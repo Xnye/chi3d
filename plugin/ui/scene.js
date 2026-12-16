@@ -1,0 +1,2122 @@
+// chi3d (xnye.chi3d) - Offline Three.js 3D viewport, sculpted mannequins, external GLB/VRM/OBJ support,
+// lighting, shading styles, touch orbit/pinch/pan controller, and transparent offscreen capture.
+
+import * as THREE from "./vendor/three.module.min.js";
+import { JOINT_DEFS, JOINT_MAP, normalizePose } from "./poses.js";
+import { normalizeExtremities } from "./extremities.js";
+import {
+  PROPORTION_PRESETS,
+  PROPORTION_MAP,
+  resolveProportion,
+  BODY_TYPE_PRESETS,
+  BODY_TYPE_MAP,
+  SURFACE_STYLES,
+  MODEL_STYLES,
+  MODEL_STYLE_MAP,
+  resolveStyle,
+  setActiveModelStyle,
+  isStyleAllowedForRatio,
+  buildArticulatedMannequin,
+  buildStandaloneSculptedHead,
+  buildStandaloneSculptedHand,
+  buildStandaloneSculptedFoot,
+  applyHandPoseToRig,
+  applyFootPoseToRig
+} from "./mannequin.js";
+import { parseExternalModelBuffer } from "./importer.js";
+import { PosingGuides } from "./guides.js";
+import {
+  CLOTH_PRESETS,
+  CLOTH_PRESET_MAP,
+  CLOTH_INNER_OPTIONS,
+  CLOTH_FLOOR_MODES,
+  CLOTH_PROP_VIS,
+  CLOTH_FABRICS,
+  CLOTH_FABRIC_MAP,
+  CLOTH_STYLES,
+  CLOTH_STYLE_MAP,
+  CLOTH_PATTERNS,
+  CLOTH_PATTERN_MAP,
+  getClothPresetDef,
+  getClothInnerOptions,
+  getClothInnerDef,
+  getDefaultClothState,
+  normalizeClothState,
+  ClothWorkshop
+} from "./cloth.js";
+
+export {
+  PROPORTION_PRESETS,
+  PROPORTION_MAP,
+  resolveProportion,
+  BODY_TYPE_PRESETS,
+  BODY_TYPE_MAP,
+  SURFACE_STYLES,
+  MODEL_STYLES,
+  MODEL_STYLE_MAP,
+  resolveStyle,
+  isStyleAllowedForRatio,
+  CLOTH_PRESETS,
+  CLOTH_PRESET_MAP,
+  CLOTH_INNER_OPTIONS,
+  CLOTH_FLOOR_MODES,
+  CLOTH_PROP_VIS,
+  CLOTH_FABRICS,
+  CLOTH_FABRIC_MAP,
+  CLOTH_STYLES,
+  CLOTH_STYLE_MAP,
+  CLOTH_PATTERNS,
+  CLOTH_PATTERN_MAP,
+  getClothPresetDef,
+  getClothInnerOptions,
+  getClothInnerDef,
+  getDefaultClothState,
+  normalizeClothState
+};
+
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+export const MODEL_DEFS = [
+  { id: "mannequin", name: "人偶素体", short: "人偶", targetY: 0.86, defaultDist: 4.35 },
+  { id: "head", name: "块面头模", short: "头模", targetY: 0.56, defaultDist: 2.05 },
+  { id: "hand", name: "解剖手模", short: "手模", targetY: 0.66, defaultDist: 2.25 },
+  { id: "foot", name: "解剖足模", short: "足模", targetY: 0.28, defaultDist: 2.25 },
+  { id: "cloth", name: "布料褶皱", short: "布料", targetY: 0.78, defaultDist: 3.15 },
+  { id: "cube", name: "立方体", short: "方块", targetY: 0.58, defaultDist: 2.85 },
+  { id: "sphere", name: "石膏球", short: "球体", targetY: 0.64, defaultDist: 2.85 },
+  { id: "cylinder", name: "圆柱体", short: "圆柱", targetY: 0.68, defaultDist: 3.00 },
+  { id: "cone", name: "圆锥体", short: "圆锥", targetY: 0.69, defaultDist: 3.05 },
+  { id: "refbox", name: "透视参照盒", short: "参照盒", targetY: 0.84, defaultDist: 3.90 }
+];
+
+export const MODEL_MAP = Object.create(null);
+for (const m of MODEL_DEFS) MODEL_MAP[m.id] = m;
+
+export const FOCAL_MIN_MM = 12;
+export const FOCAL_MAX_MM = 300;
+export const FOCAL_DEFAULT_MM = 50;
+
+export const FOCAL_PRESETS = [
+  { mm: 14, label: "14mm", hint: "极广角" },
+  { mm: 24, label: "24mm", hint: "强透视" },
+  { mm: 35, label: "35mm", hint: "广角" },
+  { mm: 50, label: "50mm", hint: "标准" },
+  { mm: 85, label: "85mm", hint: "肖像" },
+  { mm: 135, label: "135mm", hint: "长焦" },
+  { mm: 200, label: "200mm", hint: "超长焦" }
+];
+
+export function resolveFocalHint(mm) {
+  const v = Number(mm) || FOCAL_DEFAULT_MM;
+  if (v <= 16) return "极广角";
+  if (v <= 28) return "强透视";
+  if (v <= 42) return "广角";
+  if (v <= 65) return "标准";
+  if (v <= 105) return "肖像";
+  if (v <= 165) return "长焦";
+  if (v <= 240) return "超长焦";
+  return "近正交";
+}
+
+export const LIGHT_PRESETS = [
+  { id: "rembrandt", name: "伦勃朗", keyAz: 42, keyEl: 46, keyInt: 1.75, rimAz: -135, rimInt: 0.85, ambInt: 0.42 },
+  { id: "top", name: "顶光", keyAz: 12, keyEl: 78, keyInt: 1.85, rimAz: -155, rimInt: 0.55, ambInt: 0.36 },
+  { id: "rim", name: "逆光轮廓", keyAz: 148, keyEl: 32, keyInt: 1.95, rimAz: -38, rimInt: 1.15, ambInt: 0.30 },
+  { id: "front", name: "柔和正面", keyAz: 18, keyEl: 26, keyInt: 1.35, rimAz: -145, rimInt: 0.45, ambInt: 0.68 },
+  { id: "dramatic", name: "戏剧侧光", keyAz: 88, keyEl: 16, keyInt: 2.15, rimAz: -98, rimInt: 0.70, ambInt: 0.22 }
+];
+
+export function focalToFovDeg(mm) {
+  const safeMm = Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(mm) || FOCAL_DEFAULT_MM));
+  return 2 * Math.atan(12 / safeMm) * RAD2DEG;
+}
+
+function createToonGradientTexture() {
+  const data = new Uint8Array([
+    68, 68, 68, 255,
+    162, 162, 162, 255,
+    244, 244, 244, 255
+  ]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function addMesh(parent, geo, mat, opts = {}) {
+  const mesh = new THREE.Mesh(geo, mat);
+  if (opts.pos) mesh.position.set(opts.pos[0], opts.pos[1], opts.pos[2]);
+  if (opts.rot) mesh.rotation.set(opts.rot[0], opts.rot[1], opts.rot[2]);
+  if (opts.scale) mesh.scale.set(opts.scale[0], opts.scale[1], opts.scale[2]);
+  mesh.userData.partRole = opts.role || "body";
+  if (opts.jointId) mesh.userData.jointId = opts.jointId;
+  parent.add(mesh);
+  return mesh;
+}
+
+function buildPrimitiveModel(id, mats) {
+  const g = new THREE.Group();
+  if (id === "cube") {
+    addMesh(g, new THREE.BoxGeometry(1.16, 1.16, 1.16, 2, 2, 2), mats.body, { pos: [0, 0.58, 0] });
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.164, 1.164, 1.164)),
+      mats.guideLine
+    );
+    edges.position.set(0, 0.58, 0);
+    edges.userData.partRole = "guide";
+    g.add(edges);
+  } else if (id === "sphere") {
+    addMesh(g, new THREE.SphereGeometry(0.64, 36, 24), mats.body, { pos: [0, 0.64, 0] });
+  } else if (id === "cylinder") {
+    addMesh(g, new THREE.CylinderGeometry(0.50, 0.50, 1.36, 36, 4), mats.body, { pos: [0, 0.68, 0] });
+  } else if (id === "cone") {
+    addMesh(g, new THREE.ConeGeometry(0.62, 1.38, 36, 4), mats.body, { pos: [0, 0.69, 0] });
+  } else if (id === "refbox") {
+    const w = 0.88, h = 1.68, d = 0.54;
+    addMesh(g, new THREE.BoxGeometry(w, h, d, 2, 4, 2), mats.body, { pos: [0, h / 2, 0] });
+    const outerEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.006, h + 0.006, d + 0.006)),
+      mats.guideLine
+    );
+    outerEdges.position.set(0, h / 2, 0);
+    outerEdges.userData.partRole = "guide";
+    g.add(outerEdges);
+
+    const ringPts = [];
+    for (const frac of [0.5, 0.72, 0.86]) {
+      const y = h * frac;
+      const hw = w / 2 + 0.004;
+      const hd = d / 2 + 0.004;
+      ringPts.push(
+        new THREE.Vector3(-hw, y, hd), new THREE.Vector3(hw, y, hd),
+        new THREE.Vector3(hw, y, hd), new THREE.Vector3(hw, y, -hd),
+        new THREE.Vector3(hw, y, -hd), new THREE.Vector3(-hw, y, -hd),
+        new THREE.Vector3(-hw, y, -hd), new THREE.Vector3(-hw, y, hd)
+      );
+    }
+    ringPts.push(new THREE.Vector3(0, 0, d / 2 + 0.005), new THREE.Vector3(0, h, d / 2 + 0.005));
+    const guideSegs = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ringPts), mats.guideLine);
+    guideSegs.userData.partRole = "guide";
+    g.add(guideSegs);
+  }
+  return g;
+}
+
+export class Chi3DScene {
+  constructor(canvas, callbacks = {}) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      premultipliedAlpha: true,
+      powerPreference: "high-performance"
+    });
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    this.scene = new THREE.Scene();
+
+    this.focalMm = 50;
+    this.camera = new THREE.PerspectiveCamera(focalToFovDeg(this.focalMm), 1, 0.05, 80);
+
+    this.target = new THREE.Vector3(0, 0.86, 0);
+    this.theta = 0.42;
+    this.phi = 1.40;
+    this.radius = 4.35;
+    this.viewLocked = false;
+
+    this.toonTex = createToonGradientTexture();
+    this.materials = this._createMaterials();
+    this.renderStyle = "clay";
+    this.toonOutline = true;
+
+    this.lightState = {
+      keyAz: 42,
+      keyEl: 46,
+      keyInt: 1.75,
+      rimAz: -135,
+      rimInt: 0.85,
+      ambInt: 0.42
+    };
+    this._setupLights();
+
+    this.grid = new THREE.GridHelper(3.6, 12, 0x7b96ad, 0x5c6873);
+    this.grid.material.transparent = true;
+    this.grid.material.opacity = 0.28;
+    this.grid.position.y = -0.002;
+    this.scene.add(this.grid);
+    this.showGrid = true;
+
+    this.subjectGroup = new THREE.Group();
+    this.scene.add(this.subjectGroup);
+
+    this.modelId = "mannequin";
+    this.headRatio = 6.5;
+    this.bodyType = "neutral";
+    this.surfaceStyle = "smooth";
+    this.detailSide = "r";
+    this.externalData = null; // { root, fileName, meshCount, hasTextures, joints }
+
+    this.mannequinJoints = Object.create(null);
+    this.mannequinHandRigs = Object.create(null);
+    this.mannequinFootRigs = Object.create(null);
+    this.mannequinProportion = null;
+    this.standaloneHandRig = null;
+    this.standaloneFootCtrl = null;
+    this.selectedJointId = null;
+    this.wireOverlays = [];
+    this.pose = normalizePose(null);
+    this.extremities = normalizeExtremities(null);
+
+    this.pivotGizmo = this._createPivotGizmo();
+    this.pivotGizmo.visible = false;
+    this.scene.add(this.pivotGizmo);
+
+    this.ikMode = false;
+    this._hideIkHandles = false;
+    this.ikHandles = this._createIkHandles();
+    this._ikDrag = null;
+    this._camAnim = null;
+
+    this.guides = new PosingGuides(this.scene);
+    this.showCom = false;
+    this.showGroundContact = false;
+    this._isLightTheme = false;
+
+    this.clothWorkshop = null;
+    this.clothState = getDefaultClothState("pleat_skirt");
+    this._lastTickTime = 0;
+
+    // Reusable math scratch objects (avoid per-frame / per-pointermove GC churn)
+    this._tmpVec1 = new THREE.Vector3();
+    this._tmpVec2 = new THREE.Vector3();
+    this._tmpVec3 = new THREE.Vector3();
+    this._tmpVec4 = new THREE.Vector3();
+    this._tmpVec5 = new THREE.Vector3();
+    this._tmpQuat = new THREE.Quaternion();
+    this._tmpNdc = new THREE.Vector2();
+    this._tmpBox = new THREE.Box3();
+    this._tmpSize = new THREE.Vector3();
+    this._tmpCenter = new THREE.Vector3();
+    this._tmpMat4 = new THREE.Matrix4();
+    this._tmpEuler = new THREE.Euler(0, 0, 0, "XYZ");
+    this._tmpPlane = new THREE.Plane();
+    this._pickableMeshes = [];
+
+    this._width = 0;
+    this._height = 0;
+    this._bottomInset = 0;
+    this._insetAnim = null;
+    this._resizeSuspended = false;
+
+    this._raf = 0;
+    this._needsRender = false;
+    this._onTick = this._tick.bind(this);
+
+    this._rebuildSubject();
+    this.resetCamera();
+    this._applyLighting();
+
+    this.raycaster = new THREE.Raycaster();
+    this.pointers = new Map();
+    this._tapInfo = null;
+    this._jointDrag = null;
+    this._lastPinchDist = 0;
+    this._lastMid = null;
+    this._wheelTimer = null;
+    this._bindPointerEvents();
+
+    this.requestRender();
+  }
+
+  _createMaterials() {
+    const clayBody = new THREE.MeshStandardMaterial({
+      color: 0xeae4dc,
+      roughness: 0.76,
+      metalness: 0.03
+    });
+    const clayJoint = new THREE.MeshStandardMaterial({
+      color: 0xc8beb1,
+      roughness: 0.70,
+      metalness: 0.05
+    });
+    const clayMuscle = new THREE.MeshStandardMaterial({
+      color: 0xe3d2c8,
+      roughness: 0.70,
+      metalness: 0.02
+    });
+    const clayTendon = new THREE.MeshStandardMaterial({
+      color: 0xebe5dc,
+      roughness: 0.64,
+      metalness: 0.02
+    });
+    const clayBone = new THREE.MeshStandardMaterial({
+      color: 0xf0ebe2,
+      roughness: 0.58,
+      metalness: 0.02
+    });
+    const clayCore = new THREE.MeshStandardMaterial({
+      color: 0xd8c6bc,
+      roughness: 0.78,
+      metalness: 0.02
+    });
+    const claySelected = new THREE.MeshStandardMaterial({
+      color: 0x8eb4d4,
+      emissive: 0x1d354a,
+      emissiveIntensity: 0.35,
+      roughness: 0.62,
+      metalness: 0.06
+    });
+
+    const toonBody = new THREE.MeshToonMaterial({
+      color: 0xefeae3,
+      gradientMap: this.toonTex
+    });
+    const toonJoint = new THREE.MeshToonMaterial({
+      color: 0xc7beb2,
+      gradientMap: this.toonTex
+    });
+    const toonMuscle = new THREE.MeshToonMaterial({
+      color: 0xe7d7cd,
+      gradientMap: this.toonTex
+    });
+    const toonTendon = new THREE.MeshToonMaterial({
+      color: 0xf0eae1,
+      gradientMap: this.toonTex
+    });
+    const toonBone = new THREE.MeshToonMaterial({
+      color: 0xf4efe7,
+      gradientMap: this.toonTex
+    });
+    const toonCore = new THREE.MeshToonMaterial({
+      color: 0xdccbc1,
+      gradientMap: this.toonTex
+    });
+    const toonSelected = new THREE.MeshToonMaterial({
+      color: 0x8eb4d4,
+      gradientMap: this.toonTex
+    });
+
+    const wireOccluder = new THREE.MeshBasicMaterial({
+      color: 0x1d252d,
+      transparent: true,
+      opacity: 0.52,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1
+    });
+    const wireLine = new THREE.MeshBasicMaterial({
+      color: 0xdce8f4,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.88
+    });
+    const wireSelected = new THREE.MeshBasicMaterial({
+      color: 0x8ac4f2,
+      wireframe: true,
+      transparent: true,
+      opacity: 1.0
+    });
+    const wireSkinned = new THREE.MeshBasicMaterial({
+      color: 0xdce8f4,
+      wireframe: true
+    });
+
+    const guideLine = new THREE.LineBasicMaterial({
+      color: 0x5c7288,
+      transparent: true,
+      opacity: 0.58
+    });
+
+    return {
+      clay: {
+        body: clayBody,
+        joint: clayJoint,
+        muscle: clayMuscle,
+        tendon: clayTendon,
+        bone: clayBone,
+        core: clayCore,
+        selected: claySelected
+      },
+      toon: {
+        body: toonBody,
+        joint: toonJoint,
+        muscle: toonMuscle,
+        tendon: toonTendon,
+        bone: toonBone,
+        core: toonCore,
+        selected: toonSelected
+      },
+      wire: { occluder: wireOccluder, line: wireLine, selected: wireSelected, skinned: wireSkinned },
+      guideLine
+    };
+  }
+
+  _createPivotGizmo() {
+    const group = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x8cc0e8,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.renderOrder = 98;
+
+    const dotGeo = new THREE.CircleGeometry(0.24, 16);
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false
+    });
+    const dot = new THREE.Mesh(dotGeo, dotMat);
+    dot.renderOrder = 99;
+
+    group.add(ring);
+    group.add(dot);
+    group.renderOrder = 98;
+    return group;
+  }
+
+  _updatePivotGizmo(forceHide = false) {
+    if (forceHide || this.modelId !== "mannequin" || !this.selectedJointId) {
+      this.pivotGizmo.visible = false;
+      return;
+    }
+    const joint = this.mannequinJoints[this.selectedJointId];
+    if (!joint) {
+      this.pivotGizmo.visible = false;
+      return;
+    }
+    this.subjectGroup.updateMatrixWorld(true);
+    const pos = this._tmpVec1;
+    joint.getWorldPosition(pos);
+    this.pivotGizmo.position.copy(pos);
+    this.pivotGizmo.quaternion.copy(this.camera.quaternion);
+    const dist = this.camera.position.distanceTo(pos);
+    const fovScale = Math.tan((this.camera.fov * DEG2RAD) * 0.5) / 0.24;
+    const s = Math.max(0.025, Math.min(0.11, dist * fovScale * 0.022));
+    this.pivotGizmo.scale.setScalar(s);
+    this.pivotGizmo.visible = true;
+  }
+
+  _createIkHandles() {
+    const specs = [
+      { id: "lHand", rootId: "lShoulder", midId: "lElbow", isLeg: false, sideSign: 1 },
+      { id: "rHand", rootId: "rShoulder", midId: "rElbow", isLeg: false, sideSign: -1 },
+      { id: "lFoot", rootId: "lHip", midId: "lKnee", isLeg: true, sideSign: 1 },
+      { id: "rFoot", rootId: "rHip", midId: "rKnee", isLeg: true, sideSign: -1 }
+    ];
+    const handles = [];
+    for (const sp of specs) {
+      const group = new THREE.Group();
+      const ringGeo = new THREE.RingGeometry(0.75, 1.0, 24);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: sp.isLeg ? 0x6ec4a0 : 0x7eb4e2,
+        transparent: true,
+        opacity: 0.80,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.renderOrder = 96;
+
+      const fillGeo = new THREE.CircleGeometry(0.28, 16);
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false
+      });
+      const fill = new THREE.Mesh(fillGeo, fillMat);
+      fill.renderOrder = 97;
+
+      group.add(ring);
+      group.add(fill);
+      group.visible = false;
+      group.renderOrder = 96;
+      this.scene.add(group);
+      handles.push({ ...sp, group, ringMat, worldPos: new THREE.Vector3() });
+    }
+    return handles;
+  }
+
+  _updateIkHandles(forceHide = false) {
+    const show = !forceHide && !this._hideIkHandles && this.ikMode && this.modelId === "mannequin" && !this.viewLocked;
+    if (!show) {
+      for (const h of this.ikHandles) h.group.visible = false;
+      return;
+    }
+    this.subjectGroup.updateMatrixWorld(true);
+    const fovScale = Math.tan((this.camera.fov * DEG2RAD) * 0.5) / 0.24;
+    for (const h of this.ikHandles) {
+      const j = this.mannequinJoints[h.id];
+      if (!j) {
+        h.group.visible = false;
+        continue;
+      }
+      j.getWorldPosition(h.worldPos);
+      h.group.position.copy(h.worldPos);
+      h.group.quaternion.copy(this.camera.quaternion);
+      const dist = this.camera.position.distanceTo(h.worldPos);
+      const activeMul = (this._ikDrag && this._ikDrag.endId === h.id) ? 1.24 : 1.0;
+      const s = Math.max(0.022, Math.min(0.072, dist * fovScale * 0.0175)) * activeMul;
+      h.group.scale.setScalar(s);
+      h.ringMat.opacity = (this._ikDrag && this._ikDrag.endId === h.id) ? 0.98 : 0.78;
+      h.group.visible = true;
+    }
+  }
+
+  _updateGuides(forceHide = false) {
+    if (!this.guides) return;
+    this.guides.update(
+      {
+        modelId: this.modelId,
+        subjectGroup: this.subjectGroup,
+        mannequinJoints: this.mannequinJoints,
+        mannequinProportion: this.mannequinProportion
+      },
+      this.camera,
+      forceHide || this.modelId === "cloth"
+    );
+  }
+
+  _setupLights() {
+    this.hemiLight = new THREE.HemisphereLight(0xf6f3ee, 0x7b8794, 0.48);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfffaf2, 1.75);
+    this.scene.add(this.keyLight);
+
+    this.rimLight = new THREE.DirectionalLight(0xb8d4f0, 0.85);
+    this.scene.add(this.rimLight);
+  }
+
+  _clearSubject() {
+    this.wireOverlays = [];
+    this.mannequinJoints = Object.create(null);
+    this.mannequinHandRigs = Object.create(null);
+    this.mannequinFootRigs = Object.create(null);
+    this.mannequinProportion = null;
+    this.standaloneHandRig = null;
+    this.standaloneFootCtrl = null;
+    while (this.subjectGroup.children.length > 0) {
+      const child = this.subjectGroup.children[0];
+      // Do not dispose external model or cached cloth workshop geometries when switching away
+      const isExternal = this.externalData && child === this.externalData.root;
+      const isCloth = this.clothWorkshop && child === this.clothWorkshop.root;
+      if (!isExternal && !isCloth) {
+        child.traverse((n) => {
+          if (n.geometry) n.geometry.dispose();
+        });
+      }
+      this.subjectGroup.remove(child);
+    }
+  }
+
+  _disposeExternal() {
+    if (!this.externalData) return;
+    this.externalData.root.traverse((n) => {
+      if (n.geometry) n.geometry.dispose();
+      const orig = n.userData && n.userData.origMaterial;
+      if (orig) {
+        const list = Array.isArray(orig) ? orig : [orig];
+        for (const m of list) {
+          if (m && typeof m.dispose === "function") m.dispose();
+        }
+      }
+    });
+    this.externalData = null;
+  }
+
+  _rebuildSubject() {
+    this._clearSubject();
+    const initMats = {
+      body: this.materials.clay.body,
+      joint: this.materials.clay.joint,
+      muscle: this.materials.clay.muscle,
+      tendon: this.materials.clay.tendon,
+      bone: this.materials.clay.bone,
+      core: this.materials.clay.core,
+      guideLine: this.materials.guideLine
+    };
+
+    setActiveModelStyle(this.surfaceStyle);
+    const flatStyle = resolveStyle(this.surfaceStyle).flat;
+
+    if (this.modelId === "mannequin") {
+      const { root, joints, handRigs, footRigs, proportion } = buildArticulatedMannequin(initMats, {
+        headRatio: this.headRatio,
+        bodyType: this.bodyType,
+        surfaceStyle: this.surfaceStyle
+      });
+      this.mannequinJoints = joints;
+      this.mannequinHandRigs = handRigs;
+      this.mannequinFootRigs = footRigs;
+      this.mannequinProportion = proportion;
+      this.subjectGroup.add(root);
+      this._applyPoseToRig();
+      this._applyExtremitiesToRig();
+    } else if (this.modelId === "head") {
+      this.subjectGroup.add(
+        buildStandaloneSculptedHead(initMats, this.bodyType, flatStyle)
+      );
+    } else if (this.modelId === "hand") {
+      const side = this.detailSide === "l" ? "l" : "r";
+      const presetId = this.extremities[side + "Hand"];
+      const built = buildStandaloneSculptedHand(initMats, this.bodyType, flatStyle, side, presetId);
+      this.standaloneHandRig = built.handRig;
+      this.subjectGroup.add(built.root);
+    } else if (this.modelId === "foot") {
+      const side = this.detailSide === "l" ? "l" : "r";
+      const presetId = this.extremities[side + "Foot"];
+      const built = buildStandaloneSculptedFoot(initMats, this.bodyType, flatStyle, side, presetId);
+      this.standaloneFootCtrl = built;
+      this.subjectGroup.add(built.root);
+    } else if (this.modelId === "cloth") {
+      if (!this.clothWorkshop) {
+        const maxAniso = this.renderer.capabilities ? this.renderer.capabilities.getMaxAnisotropy() : 4;
+        this.clothWorkshop = new ClothWorkshop(this.toonTex, maxAniso);
+      }
+      this.clothWorkshop.setLightTheme(this._isLightTheme);
+      this.clothWorkshop.setLightState(this.lightState);
+      this.clothWorkshop.setToonOutline(this.toonOutline);
+      this.clothWorkshop.setState(this.clothState, { warmUp: true });
+      this.subjectGroup.add(this.clothWorkshop.root);
+    } else if (this.modelId === "external" && this.externalData) {
+      this.subjectGroup.add(this.externalData.root);
+    } else {
+      this.subjectGroup.add(buildPrimitiveModel(this.modelId, initMats));
+    }
+
+    // Add wireframe overlay clones for non-skinned meshes (built-in models & static OBJs)
+    const baseMeshes = [];
+    this._pickableMeshes = [];
+    if (this.modelId !== "cloth") {
+      this.subjectGroup.traverse((n) => {
+        if (n.isMesh && !n.isSkinnedMesh) {
+          baseMeshes.push(n);
+          if (n.userData && n.userData.jointId) {
+            this._pickableMeshes.push(n);
+          }
+        }
+      });
+      for (const m of baseMeshes) {
+        const overlay = new THREE.Mesh(m.geometry, this.materials.wire.line);
+        overlay.position.copy(m.position);
+        overlay.rotation.copy(m.rotation);
+        overlay.scale.copy(m.scale).multiplyScalar(1.003);
+        overlay.userData.isWireOverlay = true;
+        overlay.userData.jointId = m.userData.jointId || null;
+        overlay.visible = false;
+        m.parent.add(overlay);
+        this.wireOverlays.push(overlay);
+      }
+    }
+
+    this._applyMaterials();
+    if (this.guides) {
+      this.guides.indexSubject(this.subjectGroup, this.modelId);
+    }
+    this.requestRender();
+  }
+
+  _applyMaterials(hideSelection = false) {
+    const style = this.renderStyle;
+    const sel = hideSelection ? null : this.selectedJointId;
+
+    this.renderer.toneMapping = style === "toon" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    this.materials.guideLine.opacity = style === "wireframe" ? 0.85 : 0.48;
+    this.materials.guideLine.color.setHex(style === "wireframe" ? 0x9ec7eb : 0x5c7288);
+
+    if (this.modelId === "cloth" && this.clothWorkshop) {
+      this.clothWorkshop.setRenderStyle(style);
+      this.clothWorkshop.setCaptureMode(hideSelection);
+      this.requestRender();
+      return;
+    }
+
+    this.subjectGroup.traverse((node) => {
+      if (!node.isMesh) return;
+      const isSelected = Boolean(sel && node.userData.jointId === sel);
+      if (node.userData.isWireOverlay) {
+        node.visible = style === "wireframe";
+        node.material = isSelected ? this.materials.wire.selected : this.materials.wire.line;
+        return;
+      }
+
+      if (style === "original" && node.userData.origMaterial) {
+        node.material = node.userData.origMaterial;
+        return;
+      }
+      if (style === "wireframe") {
+        node.material = node.isSkinnedMesh ? this.materials.wire.skinned : this.materials.wire.occluder;
+      } else if (style === "toon") {
+        if (isSelected) node.material = this.materials.toon.selected;
+        else node.material = this.materials.toon[node.userData.partRole] || this.materials.toon.body;
+      } else {
+        if (isSelected) node.material = this.materials.clay.selected;
+        else node.material = this.materials.clay[node.userData.partRole] || this.materials.clay.body;
+      }
+    });
+    this.requestRender();
+  }
+
+  _applyShoulderShrug(jointId, group, vals) {
+    if ((jointId !== "lShoulder" && jointId !== "rShoulder") || !group.userData.basePos) return;
+    const bp = group.userData.basePos;
+    const sign = group.userData.sideSign || (jointId === "lShoulder" ? 1 : -1);
+    const tScale = group.userData.torsoScale || 1;
+    const s = Number(vals.shrug) || 0;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    if (s >= 0) {
+      const t = s / 35;
+      dx = -sign * 0.012 * t * tScale;
+      dy = 0.036 * t * tScale;
+      dz = 0.014 * t * tScale;
+    } else {
+      const t = -s / 20;
+      dx = sign * 0.004 * t * tScale;
+      dy = -0.016 * t * tScale;
+      dz = -0.004 * t * tScale;
+    }
+    group.position.set(bp[0] + dx, bp[1] + dy, bp[2] + dz);
+  }
+
+  _applySingleJointToRig(jointId) {
+    if (this.modelId !== "mannequin") return;
+    const group = this.mannequinJoints[jointId];
+    const vals = this.pose[jointId];
+    if (!group || !vals) return;
+    group.rotation.order = "XYZ";
+    group.rotation.x = (vals.rx || 0) * DEG2RAD;
+    group.rotation.y = (vals.ry || 0) * DEG2RAD;
+    group.rotation.z = (vals.rz || 0) * DEG2RAD;
+    if (jointId === "pelvis") {
+      const baseY = group.userData.baseY || 0.86;
+      const refY = group.userData.refBaseY || 0.92;
+      group.position.y = baseY + (vals.ty || 0) * (baseY / refY);
+    } else {
+      this._applyShoulderShrug(jointId, group, vals);
+    }
+    this.requestRender();
+  }
+
+  _applyPoseToRig() {
+    if (this.modelId !== "mannequin") return;
+    for (const def of JOINT_DEFS) {
+      const group = this.mannequinJoints[def.id];
+      const vals = this.pose[def.id];
+      if (!group || !vals) continue;
+      group.rotation.order = "XYZ";
+      group.rotation.x = (vals.rx || 0) * DEG2RAD;
+      group.rotation.y = (vals.ry || 0) * DEG2RAD;
+      group.rotation.z = (vals.rz || 0) * DEG2RAD;
+      if (def.id === "pelvis") {
+        const baseY = group.userData.baseY || 0.86;
+        const refY = group.userData.refBaseY || 0.92;
+        group.position.y = baseY + (vals.ty || 0) * (baseY / refY);
+      } else {
+        this._applyShoulderShrug(def.id, group, vals);
+      }
+    }
+    this.requestRender();
+  }
+
+  _applyExtremitiesToRig() {
+    if (this.modelId === "mannequin") {
+      if (this.mannequinHandRigs.l) applyHandPoseToRig(this.mannequinHandRigs.l, this.extremities.lHand);
+      if (this.mannequinHandRigs.r) applyHandPoseToRig(this.mannequinHandRigs.r, this.extremities.rHand);
+      if (this.mannequinFootRigs.l) applyFootPoseToRig(this.mannequinFootRigs.l, this.extremities.lFoot);
+      if (this.mannequinFootRigs.r) applyFootPoseToRig(this.mannequinFootRigs.r, this.extremities.rFoot);
+    } else if (this.modelId === "hand" && this.standaloneHandRig) {
+      const side = this.detailSide === "l" ? "l" : "r";
+      applyHandPoseToRig(this.standaloneHandRig, this.extremities[side + "Hand"]);
+    } else if (this.modelId === "foot" && this.standaloneFootCtrl) {
+      const side = this.detailSide === "l" ? "l" : "r";
+      this.standaloneFootCtrl.applyPreset(this.extremities[side + "Foot"]);
+    }
+    this.requestRender();
+  }
+
+  _getVisibleHeight() {
+    const h = this._height || this.canvas.clientHeight || 240;
+    const inset = Math.max(0, Math.min(h - 96, this._bottomInset));
+    return Math.max(96, h - inset);
+  }
+
+  getVisibleAspect() {
+    const w = this._width || this.canvas.clientWidth || 340;
+    const visH = this._getVisibleHeight();
+    return w > 0 && visH > 0 ? w / visH : 1;
+  }
+
+  _updateCameraProjection() {
+    const w = this._width || this.canvas.clientWidth || 340;
+    const h = this._height || this.canvas.clientHeight || 240;
+    const inset = Math.max(0, Math.min(h - 96, this._bottomInset));
+    const visH = Math.max(96, h - inset);
+    this.camera.aspect = w / h;
+    if (inset > 0.5) {
+      this.camera.zoom = visH / h;
+      this.camera.setViewOffset(w, h, 0, inset * 0.5, w, h);
+    } else {
+      this.camera.zoom = 1;
+      this.camera.clearViewOffset();
+    }
+  }
+
+  setBottomInset(insetPx, animate = false) {
+    const target = Math.max(0, Number(insetPx) || 0);
+    if (!animate || Math.abs(target - this._bottomInset) < 0.5) {
+      this._insetAnim = null;
+      if (Math.abs(target - this._bottomInset) > 0.1 || target === 0) {
+        this._bottomInset = target;
+        this._updateCameraProjection();
+        this.requestRender();
+      }
+      return;
+    }
+    this._insetAnim = {
+      from: this._bottomInset,
+      to: target,
+      start: performance.now(),
+      duration: 360
+    };
+    this.requestRender();
+  }
+
+  _computeSubjectFraming() {
+    this.subjectGroup.updateMatrixWorld(true);
+    const box = this._tmpBox.setFromObject(this.subjectGroup);
+    if (box.isEmpty()) {
+      const def = MODEL_MAP[this.modelId] || MODEL_DEFS[0];
+      return { targetY: def.targetY, dist50: def.defaultDist };
+    }
+    const size = this._tmpSize;
+    const center = this._tmpCenter;
+    box.getSize(size);
+    box.getCenter(center);
+
+    const h = Math.max(0.4, size.y);
+    const w = Math.max(0.4, Math.max(size.x, size.z));
+    const fov50HalfRad = (focalToFovDeg(50) * DEG2RAD) * 0.5;
+    const tanHalf = Math.tan(fov50HalfRad);
+    const visW = this._width || this.canvas.clientWidth || 340;
+    const visH = this._getVisibleHeight();
+    const aspect = Math.max(0.65, visW / visH || this.camera.aspect || 1.45);
+
+    const distV = h / (1.30 * tanHalf);
+    const distH = w / (1.28 * tanHalf * aspect);
+    const extraPad = this.modelId === "hand"
+      ? 1.18
+      : (this.modelId === "foot" ? 1.08 : (this.modelId === "cloth" ? 0.84 : 1.0));
+    const extraY = this.modelId === "hand" ? 0.04 : 0;
+    return {
+      targetY: center.y + extraY,
+      dist50: Math.max(1.5, Math.max(distV, distH) * extraPad)
+    };
+  }
+
+  _getRadiusBounds() {
+    const scale = this.focalMm / FOCAL_DEFAULT_MM;
+    const minR = Math.max(0.22, Math.min(1.8, 0.55 * scale));
+    const maxR = Math.max(18.0, 18.0 * scale);
+    return { minR, maxR };
+  }
+
+  _applyCamera() {
+    const { minR, maxR } = this._getRadiusBounds();
+    this.phi = Math.max(0.08, Math.min(Math.PI - 0.08, this.phi));
+    this.radius = Math.max(minR, Math.min(maxR, this.radius));
+
+    const nextNear = this.radius > 8.0
+      ? Math.min(2.0, Math.max(0.05, (this.radius - 3.5) * 0.12))
+      : Math.max(0.02, Math.min(0.05, this.radius * 0.04));
+    const nextFar = Math.max(80, this.radius * 4 + 40);
+    if (Math.abs(this.camera.near - nextNear) > 0.005 || Math.abs(this.camera.far - nextFar) > 2) {
+      this.camera.near = nextNear;
+      this.camera.far = nextFar;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const sinPhi = Math.sin(this.phi);
+    const x = this.target.x + this.radius * sinPhi * Math.sin(this.theta);
+    const y = this.target.y + this.radius * Math.cos(this.phi);
+    const z = this.target.z + this.radius * sinPhi * Math.cos(this.theta);
+
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+    this.requestRender();
+  }
+
+  _applyLighting() {
+    const ls = this.lightState;
+    const dist = 6.0;
+    const kAz = ls.keyAz * DEG2RAD;
+    const kEl = ls.keyEl * DEG2RAD;
+    this.keyLight.position.set(
+      dist * Math.cos(kEl) * Math.sin(kAz),
+      dist * Math.sin(kEl) + 1.0,
+      dist * Math.cos(kEl) * Math.cos(kAz)
+    );
+    this.keyLight.intensity = ls.keyInt;
+
+    const rAz = ls.rimAz * DEG2RAD;
+    const rEl = 24 * DEG2RAD;
+    this.rimLight.position.set(
+      dist * Math.cos(rEl) * Math.sin(rAz),
+      dist * Math.sin(rEl) + 1.0,
+      dist * Math.cos(rEl) * Math.cos(rAz)
+    );
+    this.rimLight.intensity = ls.rimInt;
+
+    this.hemiLight.intensity = ls.ambInt;
+    if (this.clothWorkshop) {
+      this.clothWorkshop.setLightState(ls);
+    }
+    this.requestRender();
+  }
+
+  // ---- Public API ----
+
+  setModel(modelId, resetCam = true) {
+    if (modelId === "external" && !this.externalData) modelId = "mannequin";
+    if (modelId !== "external" && !MODEL_MAP[modelId]) modelId = "mannequin";
+    this.modelId = modelId;
+    if (modelId !== "mannequin") this.selectedJointId = null;
+    if (modelId !== "external" && this.renderStyle === "original") {
+      this.renderStyle = "clay";
+    }
+    this._rebuildSubject();
+    if (resetCam) {
+      this.resetCamera();
+    }
+  }
+
+  setMannequinConfig({ headRatio, proportionId, bodyType, surfaceStyle }, resetCam = false) {
+    let changed = false;
+    const nextRatioInput = headRatio !== undefined ? headRatio : proportionId;
+    if (nextRatioInput !== undefined) {
+      const resolved = resolveProportion(nextRatioInput);
+      if (Math.abs(resolved.ratio - this.headRatio) > 0.01) {
+        this.headRatio = resolved.ratio;
+        changed = true;
+      }
+    }
+    if (bodyType && BODY_TYPE_MAP[bodyType] && bodyType !== this.bodyType) {
+      this.bodyType = bodyType;
+      changed = true;
+    }
+    if (surfaceStyle && MODEL_STYLE_MAP[surfaceStyle] && surfaceStyle !== this.surfaceStyle) {
+      this.surfaceStyle = surfaceStyle;
+      changed = true;
+    }
+    if (!changed) return;
+    if (this.modelId === "mannequin" || this.modelId === "head" || this.modelId === "hand" || this.modelId === "foot") {
+      this._rebuildSubject();
+      if (resetCam) {
+        this.resetCamera();
+      }
+    }
+  }
+
+  setDetailSide(side, resetCam = false) {
+    const next = side === "l" ? "l" : "r";
+    if (next === this.detailSide) return;
+    this.detailSide = next;
+    if (this.modelId === "hand" || this.modelId === "foot") {
+      this._rebuildSubject();
+      if (resetCam) this.resetCamera();
+    }
+  }
+
+  setExtremities(ext) {
+    this.extremities = normalizeExtremities(ext);
+    this._applyExtremitiesToRig();
+  }
+
+  async loadExternalModel(fileName, arrayBuffer) {
+    const parsed = await parseExternalModelBuffer(fileName, arrayBuffer);
+    this._disposeExternal();
+    this.externalData = parsed;
+    this.modelId = "external";
+    this.selectedJointId = null;
+    if (parsed.hasTextures) {
+      this.renderStyle = "original";
+    } else if (this.renderStyle === "original") {
+      this.renderStyle = "clay";
+    }
+    this._rebuildSubject();
+    this.resetCamera();
+    return {
+      fileName: parsed.fileName,
+      meshCount: parsed.meshCount,
+      hasTextures: parsed.hasTextures,
+      joints: this.getExternalJoints()
+    };
+  }
+
+  hasExternalModel() {
+    return Boolean(this.externalData);
+  }
+
+  getExternalInfo() {
+    if (!this.externalData) return null;
+    return {
+      fileName: this.externalData.fileName,
+      meshCount: this.externalData.meshCount,
+      hasTextures: this.externalData.hasTextures,
+      jointCount: this.externalData.joints.length
+    };
+  }
+
+  getExternalJoints() {
+    if (!this.externalData) return [];
+    return this.externalData.joints.map((j) => ({
+      id: j.id,
+      label: j.label,
+      offsetDeg: { ...j.offsetDeg }
+    }));
+  }
+
+  setExternalBoneAxis(jointId, axisKey, deg) {
+    if (!this.externalData) return;
+    const entry = this.externalData.joints.find((j) => j.id === jointId);
+    if (!entry) return;
+    entry.offsetDeg[axisKey] = Number(deg) || 0;
+    entry.bone.rotation.x = entry.baseRot.x + entry.offsetDeg.rx * DEG2RAD;
+    entry.bone.rotation.y = entry.baseRot.y + entry.offsetDeg.ry * DEG2RAD;
+    entry.bone.rotation.z = entry.baseRot.z + entry.offsetDeg.rz * DEG2RAD;
+    this.requestRender();
+  }
+
+  resetExternalPose() {
+    if (!this.externalData) return;
+    for (const entry of this.externalData.joints) {
+      entry.offsetDeg = { rx: 0, ry: 0, rz: 0 };
+      entry.bone.rotation.set(entry.baseRot.x, entry.baseRot.y, entry.baseRot.z);
+    }
+    this.requestRender();
+  }
+
+  setPose(pose) {
+    this.pose = normalizePose(pose);
+    this._applyPoseToRig();
+  }
+
+  setJointAxis(jointId, axisKey, value) {
+    if (!this.pose[jointId]) return;
+    this.pose[jointId][axisKey] = value;
+    this._applySingleJointToRig(jointId);
+  }
+
+  setSelectedJoint(jointId) {
+    this.selectedJointId = this.modelId === "mannequin" ? (jointId || null) : null;
+    this._applyMaterials();
+  }
+
+  setIkMode(enabled) {
+    this.ikMode = !!enabled;
+    if (!this.ikMode) this._ikDrag = null;
+    this.requestRender();
+  }
+
+  setHideIkHandles(hide) {
+    this._hideIkHandles = !!hide;
+    this.requestRender();
+  }
+
+  /**
+   * One-click Look-At Camera: smoothly turns the mannequin's head (and gently shares extreme
+   * horizontal turn with chest/spine) so its gaze meets the active 3D camera from any orbit angle.
+   */
+  lookAtCamera() {
+    if (this.modelId !== "mannequin") return null;
+    const headJ = this.mannequinJoints.head;
+    const chestJ = this.mannequinJoints.chest;
+    if (!headJ || !chestJ) return null;
+
+    const clampAxis = (jid, key, deg) => {
+      const def = JOINT_MAP[jid];
+      const ax = def && def.axes.find((a) => a.key === key);
+      if (!ax) return deg;
+      return Math.round(Math.max(ax.min, Math.min(ax.max, deg)) * 10) / 10;
+    };
+
+    const getDirInChest = () => {
+      this.subjectGroup.updateMatrixWorld(true);
+      const headPos = this._tmpVec1;
+      headJ.getWorldPosition(headPos);
+      // Offset slightly up to eye level along head +Y
+      const eyeOff = this._tmpVec2.set(0, 0.16, 0).applyQuaternion(headJ.getWorldQuaternion(this._tmpQuat));
+      headPos.add(eyeOff);
+
+      const dirW = this._tmpVec3.copy(this.camera.position).sub(headPos);
+      if (dirW.lengthSq() < 1e-6) return null;
+      dirW.normalize();
+
+      const chestQuat = this._tmpQuat;
+      chestJ.getWorldQuaternion(chestQuat).invert();
+      return dirW.applyQuaternion(chestQuat).normalize();
+    };
+
+    let dir = getDirInChest();
+    if (!dir) return null;
+
+    // If camera is strongly to the side or behind chest, lend natural follow-through to chest/spine yaw
+    const rawYawDeg = Math.atan2(dir.x, dir.z) * RAD2DEG;
+    if (Math.abs(rawYawDeg) > 62) {
+      const excess = rawYawDeg - Math.sign(rawYawDeg) * 58;
+      this.pose.chest.ry = clampAxis("chest", "ry", (this.pose.chest.ry || 0) + excess * 0.42);
+      this.pose.spine.ry = clampAxis("spine", "ry", (this.pose.spine.ry || 0) + excess * 0.28);
+      this._applySingleJointToRig("spine");
+      this._applySingleJointToRig("chest");
+      dir = getDirInChest();
+      if (!dir) return null;
+    }
+
+    // Exact XYZ Euler solution: Rx(rx) * Ry(ry) * (0,0,1) = (sin(ry), -sin(rx)*cos(ry), cos(rx)*cos(ry))
+    let ryDeg;
+    let rxDeg;
+    if (dir.z >= -0.05) {
+      ryDeg = Math.asin(Math.max(-0.996, Math.min(0.996, dir.x))) * RAD2DEG;
+      rxDeg = Math.atan2(-dir.y, Math.max(0.05, dir.z)) * RAD2DEG;
+    } else {
+      // Camera still behind chest even after torso assist: clamp gaze cleanly to max over-shoulder turn
+      ryDeg = dir.x >= 0 ? 85 : -85;
+      rxDeg = Math.asin(Math.max(-0.85, Math.min(0.85, -dir.y))) * RAD2DEG;
+    }
+
+    this.pose.head.ry = clampAxis("head", "ry", ryDeg);
+    this.pose.head.rx = clampAxis("head", "rx", rxDeg);
+
+    // Gently level head roll toward camera up so tilted/floating poses still hold natural eye line
+    const camUp = this._tmpVec4.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const chestInv = this._tmpQuat;
+    chestJ.getWorldQuaternion(chestInv).invert();
+    camUp.applyQuaternion(chestInv);
+    const targetQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(this.pose.head.rx * DEG2RAD, this.pose.head.ry * DEG2RAD, 0, "XYZ")
+    );
+    const upInHead = camUp.clone().applyQuaternion(targetQuat.invert());
+    const levelRollDeg = Math.atan2(-upInHead.x, Math.max(0.15, upInHead.y)) * RAD2DEG;
+    this.pose.head.rz = clampAxis("head", "rz", Math.max(-28, Math.min(28, levelRollDeg * 0.65)));
+
+    this._applyPoseToRig();
+    return {
+      spine: { ...this.pose.spine },
+      chest: { ...this.pose.chest },
+      head: { ...this.pose.head }
+    };
+  }
+
+  /**
+   * Smoothly frame the subject using a pose's recommended illustration/concert camera recipe.
+   */
+  applyCameraRecipe(recipe, mirrored = false, animate = true) {
+    if (!recipe || this.viewLocked) return;
+    this._camAnim = null;
+
+    const targetFocal = Math.round(
+      Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(recipe.focalMm) || FOCAL_DEFAULT_MM))
+    );
+    const framing = this._computeSubjectFraming();
+    const targetFov = focalToFovDeg(targetFocal);
+    const distMul = Number(recipe.distMul) || 1.0;
+    const targetRadius = framing.dist50 * distMul * (
+      Math.tan((focalToFovDeg(50) * DEG2RAD) / 2) / Math.tan((targetFov * DEG2RAD) / 2)
+    );
+    const targetTheta = (Number(recipe.theta) || 0.42) * (mirrored ? -1 : 1);
+    const targetPhi = Math.max(0.16, Math.min(Math.PI - 0.16, Number(recipe.phi) || 1.40));
+
+    // Shortest angular path for theta
+    let dTheta = targetTheta - this.theta;
+    while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+    while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!animate || reduceMotion) {
+      this.focalMm = targetFocal;
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+      this.target.set(0, framing.targetY, 0);
+      this.theta = this.theta + dTheta;
+      this.phi = targetPhi;
+      this.radius = targetRadius;
+      this._applyCamera();
+      return;
+    }
+
+    this._camAnim = {
+      start: performance.now(),
+      duration: 360,
+      fromTheta: this.theta,
+      toTheta: this.theta + dTheta,
+      fromPhi: this.phi,
+      toPhi: targetPhi,
+      fromRadius: this.radius,
+      toRadius: targetRadius,
+      fromTx: this.target.x,
+      fromTy: this.target.y,
+      fromTz: this.target.z,
+      toTy: framing.targetY,
+      fromFocal: this.focalMm,
+      toFocal: targetFocal
+    };
+    this.requestRender();
+  }
+
+  setRenderStyle(style) {
+    const allowed = ["clay", "toon", "wireframe", "original"];
+    if (!allowed.includes(style)) style = "clay";
+    if (style === "original" && !(this.modelId === "external" && this.externalData)) {
+      style = "clay";
+    }
+    this.renderStyle = style;
+    this._applyMaterials();
+  }
+
+  setToonOutline(enabled) {
+    this.toonOutline = !!enabled;
+    if (this.clothWorkshop) {
+      this.clothWorkshop.setToonOutline(this.toonOutline);
+      this.requestRender();
+    }
+  }
+
+  setShowGrid(show) {
+    this.showGrid = !!show;
+    this.grid.visible = this.showGrid;
+    this.requestRender();
+  }
+
+  setShowCom(show) {
+    this.showCom = !!show;
+    if (this.guides) this.guides.setShowCom(this.showCom);
+    this.requestRender();
+  }
+
+  setShowGroundContact(show) {
+    this.showGroundContact = !!show;
+    if (this.guides) this.guides.setShowGroundContact(this.showGroundContact);
+    this.requestRender();
+  }
+
+  setLightTheme(isLight) {
+    this._isLightTheme = !!isLight;
+    if (this.guides) this.guides.setLightTheme(this._isLightTheme);
+    if (this.clothWorkshop) this.clothWorkshop.setLightTheme(this._isLightTheme);
+    this.requestRender();
+  }
+
+  setClothState(partial, opts = {}) {
+    this.clothState = normalizeClothState({ ...this.clothState, ...partial });
+    if (this.modelId === "cloth" && this.clothWorkshop) {
+      const { presetChanged } = this.clothWorkshop.setState(this.clothState, opts);
+      this.clothState = this.clothWorkshop.getState();
+      if (opts.resetCam && presetChanged) {
+        this.resetCamera();
+      }
+      this.requestRender();
+    }
+    return { ...this.clothState };
+  }
+
+  getClothState() {
+    return { ...this.clothState };
+  }
+
+  triggerClothGust() {
+    if (this.modelId !== "cloth" || !this.clothWorkshop) return;
+    this.clothWorkshop.triggerGust();
+    this.clothState.frozen = false;
+    this.requestRender();
+  }
+
+  resetClothSimulation() {
+    if (this.modelId !== "cloth" || !this.clothWorkshop) return;
+    this.clothWorkshop.resetSimulation();
+    this.requestRender();
+  }
+
+  setViewLocked(locked) {
+    this.viewLocked = !!locked;
+    if (this.viewLocked) {
+      this.pointers.clear();
+      this._tapInfo = null;
+    }
+  }
+
+  setFocalLength(mm, keepFraming = true) {
+    const oldFov = this.camera.fov;
+    const nextMm = Math.round(
+      Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(mm) || FOCAL_DEFAULT_MM))
+    );
+    const newFov = focalToFovDeg(nextMm);
+    this.focalMm = nextMm;
+    if (keepFraming && Math.abs(newFov - oldFov) > 1e-4) {
+      const ratio = Math.tan((oldFov * DEG2RAD) / 2) / Math.tan((newFov * DEG2RAD) / 2);
+      const { minR, maxR } = this._getRadiusBounds();
+      this.radius = Math.max(minR, Math.min(maxR, this.radius * ratio));
+    }
+    this.camera.fov = newFov;
+    this.camera.updateProjectionMatrix();
+    this._applyCamera();
+  }
+
+  setLighting(partial) {
+    Object.assign(this.lightState, partial);
+    this._applyLighting();
+  }
+
+  setCameraView(preset) {
+    this._camAnim = null;
+    const framing = this._computeSubjectFraming();
+    const baseDist = framing.dist50 * (
+      Math.tan((focalToFovDeg(50) * DEG2RAD) / 2) / Math.tan((this.camera.fov * DEG2RAD) / 2)
+    );
+    this.target.set(0, framing.targetY, 0);
+    this.radius = baseDist;
+    if (preset === "front") {
+      this.theta = 0.0;
+      this.phi = 1.48;
+    } else if (preset === "side") {
+      this.theta = Math.PI / 2;
+      this.phi = 1.48;
+    } else if (preset === "back") {
+      this.theta = Math.PI;
+      this.phi = 1.48;
+    } else if (preset === "top") {
+      this.theta = 0.25;
+      this.phi = 0.48;
+    } else if (preset === "low") {
+      this.theta = 0.42;
+      this.phi = 1.88;
+    } else {
+      if (this.modelId === "foot") {
+        this.theta = this.detailSide === "r" ? 1.05 : -1.05;
+        this.phi = 1.24;
+      } else if (this.modelId === "cloth") {
+        const cDef = getClothPresetDef(this.clothState.preset);
+        this.theta = cDef.camTheta;
+        this.phi = cDef.camPhi;
+      } else {
+        this.theta = 0.42;
+        this.phi = 1.40;
+      }
+    }
+    this._applyCamera();
+  }
+
+  resetCamera() {
+    this.setCameraView("threeQuarter");
+  }
+
+  getCameraSnapshot() {
+    return {
+      theta: Math.round(this.theta * 1000) / 1000,
+      phi: Math.round(this.phi * 1000) / 1000,
+      radius: Math.round(this.radius * 1000) / 1000,
+      tx: Math.round(this.target.x * 1000) / 1000,
+      ty: Math.round(this.target.y * 1000) / 1000,
+      tz: Math.round(this.target.z * 1000) / 1000,
+      focalMm: this.focalMm
+    };
+  }
+
+  applyCameraSnapshot(snap) {
+    if (!snap || typeof snap !== "object") return;
+    if (typeof snap.focalMm === "number") {
+      this.focalMm = Math.round(Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, snap.focalMm)));
+      this.camera.fov = focalToFovDeg(this.focalMm);
+      this.camera.updateProjectionMatrix();
+    }
+    if (typeof snap.theta === "number") this.theta = snap.theta;
+    if (typeof snap.phi === "number") this.phi = snap.phi;
+    if (typeof snap.radius === "number") this.radius = snap.radius;
+    if (typeof snap.tx === "number" && typeof snap.ty === "number" && typeof snap.tz === "number") {
+      this.target.set(snap.tx, snap.ty, snap.tz);
+    }
+    this._applyCamera();
+  }
+
+  setResizeSuspended(suspended) {
+    const next = !!suspended;
+    if (next === this._resizeSuspended) return;
+    this._resizeSuspended = next;
+    this._lastTickTime = 0;
+    if (next) {
+      if (this._raf) {
+        cancelAnimationFrame(this._raf);
+        this._raf = 0;
+      }
+      return;
+    }
+    if (
+      this._needsRender ||
+      this._insetAnim ||
+      this._camAnim ||
+      (this.modelId === "cloth" && this.clothWorkshop && this.clothWorkshop.isAnimating())
+    ) {
+      this.requestRender();
+    }
+  }
+
+  resize(width, height) {
+    if (this._resizeSuspended) return;
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (w === this._width && h === this._height) return;
+    this._width = w;
+    this._height = h;
+    this.renderer.setSize(w, h, false);
+    this._updateCameraProjection();
+    this.requestRender();
+  }
+
+  requestRender() {
+    this._needsRender = true;
+    if (this._resizeSuspended) return;
+    if (!this._raf) {
+      this._raf = requestAnimationFrame(this._onTick);
+    }
+  }
+
+  _tick(now) {
+    this._raf = 0;
+    if (this._resizeSuspended) {
+      this._lastTickTime = 0;
+      return;
+    }
+    let keepAnimating = false;
+    const dtSec = this._lastTickTime > 0 ? (now - this._lastTickTime) / 1000 : 1 / 60;
+    this._lastTickTime = now;
+
+    if (this._insetAnim) {
+      const a = this._insetAnim;
+      const t = Math.min(1, Math.max(0, (now - a.start) / a.duration));
+      const eased = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      this._bottomInset = a.from + (a.to - a.from) * eased;
+      this._updateCameraProjection();
+      this._needsRender = true;
+      if (t >= 1) {
+        this._bottomInset = a.to;
+        this._insetAnim = null;
+      } else {
+        keepAnimating = true;
+      }
+    }
+
+    if (this._camAnim) {
+      const c = this._camAnim;
+      const t = Math.min(1, Math.max(0, (now - c.start) / c.duration));
+      const eased = t >= 1 ? 1 : 1 - Math.pow(1 - t, 4);
+      this.theta = c.fromTheta + (c.toTheta - c.fromTheta) * eased;
+      this.phi = c.fromPhi + (c.toPhi - c.fromPhi) * eased;
+      this.radius = c.fromRadius + (c.toRadius - c.fromRadius) * eased;
+      this.target.set(
+        c.fromTx * (1 - eased),
+        c.fromTy + (c.toTy - c.fromTy) * eased,
+        c.fromTz * (1 - eased)
+      );
+      const nextFocal = Math.round(c.fromFocal + (c.toFocal - c.fromFocal) * eased);
+      if (nextFocal !== this.focalMm) {
+        this.focalMm = nextFocal;
+        this.camera.fov = focalToFovDeg(nextFocal);
+        this.camera.updateProjectionMatrix();
+        if (this.callbacks.onFocalChange) this.callbacks.onFocalChange(nextFocal);
+      }
+      this._applyCamera();
+      this._needsRender = true;
+      if (t >= 1) {
+        this._camAnim = null;
+        if (this.callbacks.onFocalChange) this.callbacks.onFocalChange(this.focalMm);
+      } else {
+        keepAnimating = true;
+      }
+    }
+
+    if (this.modelId === "cloth" && this.clothWorkshop && this.clothWorkshop.isAnimating()) {
+      const stillActive = this.clothWorkshop.stepFrame(dtSec);
+      this._needsRender = true;
+      if (stillActive) keepAnimating = true;
+    }
+
+    if (this._needsRender) {
+      this._needsRender = false;
+      this._updatePivotGizmo(false);
+      this._updateIkHandles(false);
+      this._updateGuides(false);
+      this.renderer.render(this.scene, this.camera);
+    }
+    if (keepAnimating) {
+      this._raf = requestAnimationFrame(this._onTick);
+    } else {
+      this._lastTickTime = 0;
+    }
+  }
+
+  captureTransparentCanvas(outWidth, outHeight, includeGrid = false) {
+    const w = Math.max(64, Math.min(2048, Math.round(outWidth)));
+    const h = Math.max(64, Math.min(2048, Math.round(outHeight)));
+
+    const prevSize = new THREE.Vector2();
+    this.renderer.getSize(prevSize);
+    const prevDpr = this.renderer.getPixelRatio();
+    const prevGrid = this.grid.visible;
+
+    try {
+      this.grid.visible = !!includeGrid;
+      this._applyMaterials(true);
+      this._updatePivotGizmo(true);
+      this._updateIkHandles(true);
+      this._updateGuides(true);
+
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(w, h, false);
+      this.camera.zoom = 1;
+      this.camera.clearViewOffset();
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+
+      const offscreen = document.createElement("canvas");
+      offscreen.width = w;
+      offscreen.height = h;
+      const ctx = offscreen.getContext("2d", { willReadFrequently: true });
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(this.renderer.domElement, 0, 0, w, h);
+      return offscreen;
+    } finally {
+      this.grid.visible = prevGrid;
+      this._applyMaterials(false);
+      this.renderer.setPixelRatio(prevDpr);
+      this.renderer.setSize(Math.max(1, prevSize.x), Math.max(1, prevSize.y), false);
+      this._updateCameraProjection();
+      this._updatePivotGizmo(false);
+      this._updateIkHandles(false);
+      this._updateGuides(false);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  // ---- Touch / Mouse Orbit + Pinch + Pan + Direct Joint Drag ----
+
+  _raycastJoint(clientX, clientY) {
+    if (this.modelId !== "mannequin" || this._pickableMeshes.length === 0) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    this._tmpNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this._tmpNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this._pickableMeshes, false);
+    for (const h of hits) {
+      if (h.object && h.object.userData && h.object.userData.jointId) {
+        return { jointId: h.object.userData.jointId, point: h.point.clone() };
+      }
+    }
+    return null;
+  }
+
+  _dragSelectedJoint(dx, dy) {
+    if (!this._jointDrag) return;
+    const { jointId, localHitOffset } = this._jointDrag;
+    const joint = this.mannequinJoints[jointId];
+    const def = JOINT_MAP[jointId];
+    if (!joint || !def) return;
+
+    this.subjectGroup.updateMatrixWorld(true);
+    const pivotWorld = this._tmpVec1;
+    joint.getWorldPosition(pivotWorld);
+
+    const camRight = this._tmpVec2;
+    const camUp = this._tmpVec3;
+    const camFwd = this._tmpVec4;
+    this.camera.matrixWorld.extractBasis(camRight, camUp, camFwd);
+
+    const moveWorld = this._tmpVec5
+      .set(0, 0, 0)
+      .addScaledVector(camRight, dx)
+      .addScaledVector(camUp, -dy);
+
+    const moveMag = moveWorld.length();
+    if (moveMag < 1e-4) return;
+
+    const worldRotAxis = camFwd.set(0, 0, 0);
+    let hasLeverAxis = false;
+    if (localHitOffset) {
+      const hitWorld = this._tmpSize.copy(localHitOffset);
+      joint.localToWorld(hitWorld);
+      const lever = hitWorld.sub(pivotWorld);
+      if (lever.length() > 0.045) {
+        lever.normalize();
+        worldRotAxis.crossVectors(lever, moveWorld);
+        hasLeverAxis = worldRotAxis.lengthSq() >= 1e-6;
+      }
+    }
+    if (!hasLeverAxis) {
+      worldRotAxis
+        .set(0, 0, 0)
+        .addScaledVector(camUp, dx)
+        .addScaledVector(camRight, dy);
+    }
+
+    const parentWorldQuat = this._tmpQuat.identity();
+    if (joint.parent) {
+      joint.parent.getWorldQuaternion(parentWorldQuat);
+    }
+    const localAxis = worldRotAxis.applyQuaternion(parentWorldQuat.invert());
+    const degPerPx = 0.58;
+
+    const vals = this.pose[jointId];
+    let changed = false;
+    for (const ax of def.axes) {
+      let delta = 0;
+      if (ax.key === "rx") delta = localAxis.x * degPerPx;
+      else if (ax.key === "ry") delta = localAxis.y * degPerPx;
+      else if (ax.key === "rz") delta = localAxis.z * degPerPx;
+      else continue;
+
+      if (Math.abs(delta) < 1e-4) continue;
+      const next = Math.max(ax.min, Math.min(ax.max, (Number(vals[ax.key]) || 0) + delta));
+      if (Math.abs(next - vals[ax.key]) > 1e-4) {
+        vals[ax.key] = Math.round(next * 10) / 10;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this._applySingleJointToRig(jointId);
+      if (this.callbacks.onJointDrag) {
+        this.callbacks.onJointDrag(jointId, { ...vals });
+      }
+    }
+  }
+
+  _pickIkHandle(clientX, clientY) {
+    if (!this.ikMode || this.modelId !== "mannequin") return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    this.subjectGroup.updateMatrixWorld(true);
+
+    let best = null;
+    let bestDist = 28; // generous touch hit radius in px
+    const proj = this._tmpVec1;
+    for (const h of this.ikHandles) {
+      const j = this.mannequinJoints[h.id];
+      if (!j) continue;
+      j.getWorldPosition(proj);
+      proj.project(this.camera);
+      if (proj.z < -1 || proj.z > 1) continue;
+      const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      const d = Math.hypot(clientX - sx, clientY - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = h;
+      }
+    }
+    if (best) return best;
+
+    // Fallback: raycast directly on hand/forearm or foot/shin mesh in IK mode
+    const hit = this._raycastJoint(clientX, clientY);
+    if (!hit) return null;
+    const map = {
+      lHand: "lHand", lElbow: "lHand",
+      rHand: "rHand", rElbow: "rHand",
+      lFoot: "lFoot", lKnee: "lFoot",
+      rFoot: "rFoot", rKnee: "rFoot"
+    };
+    const endId = map[hit.jointId];
+    return endId ? this.ikHandles.find((h) => h.id === endId) || null : null;
+  }
+
+  _beginIkDrag(pointerId, handle) {
+    const rootJ = this.mannequinJoints[handle.rootId];
+    const midJ = this.mannequinJoints[handle.midId];
+    const endJ = this.mannequinJoints[handle.id];
+    const parentJ = rootJ && rootJ.parent;
+    if (!rootJ || !midJ || !endJ || !parentJ) return null;
+
+    this.subjectGroup.updateMatrixWorld(true);
+    const endWorld = new THREE.Vector3();
+    endJ.getWorldPosition(endWorld);
+
+    const camDir = new THREE.Vector3();
+    this.camera.getWorldDirection(camDir);
+
+    // Capture current elbow/knee pole vector in parent local space to prevent sudden snap
+    const rootPos = rootJ.position.clone();
+    const midWorld = new THREE.Vector3();
+    midJ.getWorldPosition(midWorld);
+    const midLocal = parentJ.worldToLocal(midWorld.clone());
+    const endLocal = parentJ.worldToLocal(endWorld.clone());
+
+    const dVec = endLocal.clone().sub(rootPos);
+    const dLenSq = dVec.lengthSq();
+    const mVec = midLocal.clone().sub(rootPos);
+    const curPole = new THREE.Vector3();
+    if (dLenSq > 1e-5) {
+      curPole.copy(mVec).addScaledVector(dVec, -mVec.dot(dVec) / dLenSq);
+    }
+    const defaultPole = handle.isLeg
+      ? new THREE.Vector3(handle.sideSign * 0.24, 0.14, 0.96).normalize()
+      : new THREE.Vector3(handle.sideSign * 0.48, -0.26, -0.84).normalize();
+
+    const poleLocal = curPole.length() > 0.025
+      ? curPole.normalize().multiplyScalar(0.76).addScaledVector(defaultPole, 0.24).normalize()
+      : defaultPole;
+
+    const prop = this.mannequinProportion;
+    const L1 = handle.isLeg ? (prop ? prop.thighLen : 0.37) : (prop ? prop.armUpper : 0.254);
+    const L2 = handle.isLeg ? (prop ? prop.shinLen : 0.36) : (prop ? prop.armLower : 0.226);
+
+    return {
+      id: pointerId,
+      endId: handle.id,
+      rootId: handle.rootId,
+      midId: handle.midId,
+      isLeg: handle.isLeg,
+      sideSign: handle.sideSign,
+      L1,
+      L2,
+      planePoint: endWorld,
+      planeNormal: camDir.negate().normalize(),
+      poleLocal,
+      started: false
+    };
+  }
+
+  _solveIkDrag(clientX, clientY) {
+    const drag = this._ikDrag;
+    if (!drag) return;
+    const rootJ = this.mannequinJoints[drag.rootId];
+    const parentJ = rootJ && rootJ.parent;
+    if (!rootJ || !parentJ) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    this._tmpNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this._tmpNdc, this.camera);
+    this._tmpPlane.setFromNormalAndCoplanarPoint(drag.planeNormal, drag.planePoint);
+    const hitWorld = this._tmpVec1;
+    if (!this.raycaster.ray.intersectPlane(this._tmpPlane, hitWorld)) return;
+
+    this.subjectGroup.updateMatrixWorld(true);
+    const targetLocal = parentJ.worldToLocal(hitWorld.clone());
+    const S = rootJ.position;
+    const D = this._tmpVec2.copy(targetLocal).sub(S);
+    const rawDist = D.length();
+    if (rawDist < 1e-5) return;
+
+    const { L1, L2, isLeg } = drag;
+    const minD = Math.abs(L1 - L2) + 0.025;
+    const maxD = L1 + L2 - 0.004;
+    const d = Math.max(minD, Math.min(maxD, rawDist));
+    const eD = this._tmpVec3.copy(D).divideScalar(rawDist);
+
+    // Law of cosines for bend angle beta and upper-limb offset alpha
+    const cosBeta = Math.max(-1, Math.min(1, (d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2)));
+    const beta = Math.acos(cosBeta);
+    const cosAlpha = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+    const alpha = Math.acos(cosAlpha);
+
+    // Project pole perpendicular to eD
+    const eP = this._tmpVec4.copy(drag.poleLocal).addScaledVector(eD, -drag.poleLocal.dot(eD));
+    if (eP.lengthSq() < 1e-5) {
+      eP.set(drag.sideSign, 0, isLeg ? 0.5 : -0.5);
+      eP.addScaledVector(eD, -eP.dot(eD));
+    }
+    eP.normalize();
+
+    // Upper bone direction (pointing along local -Y of root joint)
+    const uDir = this._tmpVec5
+      .copy(eD).multiplyScalar(Math.cos(alpha))
+      .addScaledVector(eP, Math.sin(alpha))
+      .normalize();
+
+    // Build orthonormal basis [localX, localY, localZ] for root joint:
+    // - localY = -uDir
+    // - localX = hinge bend axis (+X): knee bends +rx (protrudes +eP), elbow bends -rx (protrudes +eP)
+    const localY = uDir.clone().negate();
+    const localX = isLeg
+      ? new THREE.Vector3().crossVectors(eP, eD)
+      : new THREE.Vector3().crossVectors(eD, eP);
+    if (localX.lengthSq() < 1e-6) return;
+    localX.normalize();
+    const localZ = new THREE.Vector3().crossVectors(localX, localY).normalize();
+
+    this._tmpMat4.makeBasis(localX, localY, localZ);
+    this._tmpEuler.setFromRotationMatrix(this._tmpMat4, "XYZ");
+
+    const clampAx = (jid, key, deg) => {
+      const def = JOINT_MAP[jid];
+      const ax = def && def.axes.find((a) => a.key === key);
+      if (!ax) return deg;
+      return Math.round(Math.max(ax.min, Math.min(ax.max, deg)) * 10) / 10;
+    };
+
+    const rootVals = this.pose[drag.rootId];
+    rootVals.rx = clampAx(drag.rootId, "rx", this._tmpEuler.x * RAD2DEG);
+    rootVals.ry = clampAx(drag.rootId, "ry", this._tmpEuler.y * RAD2DEG);
+    rootVals.rz = clampAx(drag.rootId, "rz", this._tmpEuler.z * RAD2DEG);
+
+    const midVals = this.pose[drag.midId];
+    midVals.rx = clampAx(drag.midId, "rx", (isLeg ? beta : -beta) * RAD2DEG);
+
+    this._applySingleJointToRig(drag.rootId);
+    this._applySingleJointToRig(drag.midId);
+    if (this.callbacks.onIkDrag) {
+      this.callbacks.onIkDrag(drag.rootId, drag.midId, this.pose);
+    }
+  }
+
+  _bindPointerEvents() {
+    const el = this.canvas;
+    el.style.touchAction = "none";
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    el.addEventListener("pointerdown", (e) => {
+      if (this.viewLocked) {
+        if (this.callbacks.onLockedTouch) this.callbacks.onLockedTouch();
+        return;
+      }
+      this._camAnim = null;
+      el.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
+
+      if (this.pointers.size === 1) {
+        this._tapInfo = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          time: performance.now(),
+          moved: false
+        };
+        this._jointDrag = null;
+        this._ikDrag = null;
+
+        if (this.ikMode && this.modelId === "mannequin" && e.button === 0 && !e.shiftKey) {
+          const handle = this._pickIkHandle(e.clientX, e.clientY);
+          if (handle) {
+            this._ikDrag = this._beginIkDrag(e.pointerId, handle);
+            this.requestRender();
+            return;
+          }
+        }
+
+        if (this.modelId === "mannequin" && this.selectedJointId && e.button === 0 && !e.shiftKey) {
+          const hit = this._raycastJoint(e.clientX, e.clientY);
+          if (hit && hit.jointId === this.selectedJointId) {
+            const joint = this.mannequinJoints[hit.jointId];
+            let localHitOffset = null;
+            if (joint) {
+              this.subjectGroup.updateMatrixWorld(true);
+              localHitOffset = joint.worldToLocal(hit.point.clone());
+            }
+            this._jointDrag = {
+              id: e.pointerId,
+              jointId: hit.jointId,
+              localHitOffset,
+              started: false
+            };
+          }
+        }
+      } else {
+        this._tapInfo = null;
+        this._jointDrag = null;
+        this._ikDrag = null;
+        this._initTwoPointerGesture();
+      }
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (this.viewLocked || !this.pointers.has(e.pointerId)) return;
+      const prev = this.pointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+
+      if (this.pointers.size === 1) {
+        if (this._tapInfo && this._tapInfo.id === e.pointerId) {
+          const dist = Math.hypot(e.clientX - this._tapInfo.startX, e.clientY - this._tapInfo.startY);
+          if (dist > 5) this._tapInfo.moved = true;
+        }
+        if (this._ikDrag && this._ikDrag.id === e.pointerId) {
+          if (this._tapInfo && !this._tapInfo.moved) return;
+          if (!this._ikDrag.started) {
+            this._ikDrag.started = true;
+            if (this.callbacks.onJointDragStart) {
+              this.callbacks.onJointDragStart(this._ikDrag.endId);
+            }
+          }
+          this._solveIkDrag(e.clientX, e.clientY);
+          return;
+        }
+        if (this._jointDrag && this._jointDrag.id === e.pointerId) {
+          if (this._tapInfo && !this._tapInfo.moved) return;
+          if (!this._jointDrag.started) {
+            this._jointDrag.started = true;
+            if (this.callbacks.onJointDragStart) {
+              this.callbacks.onJointDragStart(this._jointDrag.jointId);
+            }
+          }
+          this._dragSelectedJoint(dx, dy);
+          return;
+        }
+        const isPan = e.shiftKey || prev.button === 2 || prev.button === 1;
+        if (isPan) {
+          this._panByPixels(dx, dy);
+        } else {
+          this._orbitByPixels(dx, dy);
+        }
+      } else if (this.pointers.size >= 2) {
+        this._handleTwoPointerMove();
+      }
+    });
+
+    const endPointer = (e) => {
+      if (!this.pointers.has(e.pointerId)) return;
+      const wasTap = this._tapInfo &&
+        this._tapInfo.id === e.pointerId &&
+        !this._tapInfo.moved &&
+        (performance.now() - this._tapInfo.time) < 320;
+      const wasJointDrag = this._jointDrag && this._jointDrag.id === e.pointerId && this._jointDrag.started;
+      const wasIkDrag = this._ikDrag && this._ikDrag.id === e.pointerId && this._ikDrag.started;
+
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) {
+        this._lastPinchDist = 0;
+        this._lastMid = null;
+      }
+
+      if (wasTap && !this.viewLocked) {
+        this._handleTapPick(e.clientX, e.clientY);
+      } else if ((wasJointDrag || wasIkDrag || this.pointers.size === 0) && !this.viewLocked) {
+        if (this.callbacks.onInteractionEnd) this.callbacks.onInteractionEnd();
+      }
+      this._tapInfo = null;
+      this._jointDrag = null;
+      this._ikDrag = null;
+      if (this.ikMode) this.requestRender();
+    };
+
+    el.addEventListener("pointerup", endPointer);
+    el.addEventListener("pointercancel", endPointer);
+
+    el.addEventListener("wheel", (e) => {
+      if (this.viewLocked) return;
+      e.preventDefault();
+      this._camAnim = null;
+      const factor = Math.exp(e.deltaY * 0.0012);
+      this.radius *= factor;
+      this._applyCamera();
+      clearTimeout(this._wheelTimer);
+      this._wheelTimer = setTimeout(() => {
+        if (this.callbacks.onInteractionEnd) this.callbacks.onInteractionEnd();
+      }, 220);
+    }, { passive: false });
+  }
+
+  _initTwoPointerGesture() {
+    const pts = Array.from(this.pointers.values());
+    if (pts.length < 2) return;
+    this._lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    this._lastMid = {
+      x: (pts[0].x + pts[1].x) * 0.5,
+      y: (pts[0].y + pts[1].y) * 0.5
+    };
+  }
+
+  _handleTwoPointerMove() {
+    const pts = Array.from(this.pointers.values());
+    if (pts.length < 2) return;
+    const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    const mid = {
+      x: (pts[0].x + pts[1].x) * 0.5,
+      y: (pts[0].y + pts[1].y) * 0.5
+    };
+
+    if (this._lastPinchDist > 4 && dist > 4) {
+      const ratio = this._lastPinchDist / dist;
+      this.radius *= ratio;
+    }
+    if (this._lastMid) {
+      this._panByPixels(mid.x - this._lastMid.x, mid.y - this._lastMid.y);
+    }
+    this._lastPinchDist = dist;
+    this._lastMid = mid;
+    this._applyCamera();
+  }
+
+  _orbitByPixels(dx, dy) {
+    const w = Math.max(120, this.canvas.clientWidth || 300);
+    const h = Math.max(120, this.canvas.clientHeight || 240);
+    this.theta -= (dx / w) * Math.PI * 1.45;
+    this.phi -= (dy / h) * Math.PI * 1.15;
+    this._applyCamera();
+  }
+
+  _panByPixels(dx, dy) {
+    const h = Math.max(96, this._getVisibleHeight());
+    const visibleHeight = 2 * this.radius * Math.tan((this.camera.fov * DEG2RAD) / 2);
+    const scale = visibleHeight / h;
+
+    const right = this._tmpVec1;
+    const up = this._tmpVec2;
+    const fwd = this._tmpVec3;
+    this.camera.matrixWorld.extractBasis(right, up, fwd);
+
+    this.target.addScaledVector(right, -dx * scale);
+    this.target.addScaledVector(up, dy * scale);
+    this.target.x = Math.max(-2.5, Math.min(2.5, this.target.x));
+    this.target.y = Math.max(-1.0, Math.min(3.0, this.target.y));
+    this.target.z = Math.max(-2.5, Math.min(2.5, this.target.z));
+    this._applyCamera();
+  }
+
+  _handleTapPick(clientX, clientY) {
+    if (this.modelId !== "mannequin") return;
+    const hit = this._raycastJoint(clientX, clientY);
+    if (hit) {
+      this.setSelectedJoint(hit.jointId);
+      if (this.callbacks.onJointSelect) this.callbacks.onJointSelect(hit.jointId);
+    } else if (this.selectedJointId) {
+      this.setSelectedJoint(null);
+      if (this.callbacks.onJointSelect) this.callbacks.onJointSelect(null);
+    }
+  }
+}

@@ -1,0 +1,3 @@
+[submodule "vendor/reverie-paint"]
+	path = vendor/reverie-paint
+	url = https://github.com/LanRhyme/ReveriePaint.git

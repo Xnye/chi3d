@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>chi3d · 模型比例刻度与竞品同框对比验证台</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #14181d;
+      color: #eceae6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
+      font-size: 12px;
+      overflow: hidden;
+    }
+    .layout {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #1d2228;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      flex: 0 0 auto;
+    }
+    .grp {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 8px;
+      padding: 2px;
+    }
+    .btn {
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 0;
+      background: transparent;
+      color: #d7d5d0;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.09); }
+    .btn.active { background: #7299b8; color: #fff; }
+    .slider-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 8px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      font-size: 11px;
+      color: #b7c0ca;
+    }
+    .slider-wrap input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 108px;
+      height: 16px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .slider-wrap input[type="range"]::-webkit-slider-runnable-track {
+      height: 3px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .slider-wrap input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      margin-top: -4.5px;
+      border-radius: 50%;
+      background: #f3f1ed;
+      border: 2px solid #7299b8;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    .slider-wrap b {
+      color: #8bb2d1;
+      font-variant-numeric: tabular-nums;
+      min-width: 32px;
+      text-align: right;
+    }
+    .pane-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: #9fb0c0;
+      pointer-events: none;
+    }
+    .telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 6px 12px;
+      background: #181c22;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11.5px;
+      color: #9fb0c0;
+      flex: 0 0 auto;
+    }
+    .telemetry b { color: #eceae6; }
+    .telemetry .ok { color: #8ec79a; font-weight: 700; }
+    .stage-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .pane {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 45%, #283039 0%, #171b20 100%);
+      overflow: hidden;
+    }
+    .pane-head {
+      padding: 6px 8px;
+      background: rgba(16, 20, 25, 0.78);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 0 0 auto;
+    }
+    .pane-canvas-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .pane canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .pane-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #eceae6;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pane-sub {
+      font-size: 10px;
+      color: #9fb0c0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ruler-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="bar">
+      <div class="grp" id="propBtns"></div>
+      <div class="slider-wrap">
+        <span>微调:</span>
+        <input type="range" id="slRatio" min="4.5" max="8.0" step="0.1" value="8.0">
+        <b id="valRatio">8.0头</b>
+      </div>
+      <div class="grp" id="bodyBtns">
+        <button class="btn active" data-body="neutral">中性</button>
+        <button class="btn" data-body="male">男性</button>
+        <button class="btn" data-body="female">女性</button>
+      </div>
+      <div class="grp" id="surfBtns">
+        <button class="btn active" data-surf="smooth">光滑素体</button>
+        <button class="btn" data-surf="planar">解剖块面</button>
+        <button class="btn" data-surf="muscle">肌肉解剖</button>
+      </div>
+      <div class="grp" id="poseBtns">
+        <button class="btn active" data-pose="stand">站姿</button>
+        <button class="btn" data-pose="apose">A-Pose</button>
+        <button class="btn" data-pose="contrapposto">扭胯站</button>
+        <button class="btn" data-pose="squat">下蹲</button>
+        <button class="btn" data-pose="kick">高踢腿</button>
+        <button class="btn" data-pose="run">奔跑</button>
+      </div>
+      <div class="grp" id="viewBtns">
+        <button class="btn active" data-view="front">正面</button>
+        <button class="btn" data-view="threeQuarter">3/4</button>
+        <button class="btn" data-view="side">侧面</button>
+        <button class="btn" data-view="back">背面</button>
+      </div>
+      <button class="btn active" id="btnToggleRuler" style="border:1px solid rgba(255,255,255,0.16);">头身刻度线:开</button>
+    </div>
+
+    <div class="telemetry" id="telemetryBar">正在加载对比模型...</div>
+
+    <div class="stage-wrap">
+      <div class="pane" id="paneChi">
+        <div class="pane-head">
+          <div class="pane-label">chi3d 自研人偶</div>
+          <div class="pane-sub" id="subChi">8.0头 · 中性 · 光滑素体</div>
+        </div>
+        <div class="pane-canvas-wrap"><canvas id="cvChi"></canvas></div>
+      </div>
+      <div class="pane" id="paneXbot">
+        <div class="pane-head">
+          <div class="pane-label">对照 A：Xbot.glb (Mixamo)</div>
+          <div class="pane-sub">行业标准 3D 关节人偶</div>
+        </div>
+        <div class="pane-canvas-wrap"><canvas id="cvXbot"></canvas><div class="pane-loading" id="loadXbot">正在加载 Xbot.glb...</div></div>
+      </div>
+      <div class="pane" id="paneMichelle">
+        <div class="pane-head">
+          <div class="pane-label">对照 B：Michelle.glb</div>
+          <div class="pane-sub">写实比例人物模型</div>
+        </div>
+        <div class="pane-canvas-wrap"><canvas id="cvMichelle"></canvas><div class="pane-loading" id="loadMichelle">正在加载 Michelle.glb...</div></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "./plugin/ui/vendor/three.module.min.js";
+    import { GLTFLoader } from "./plugin/ui/vendor/GLTFLoader.js";
+    import {
+      PROPORTION_PRESETS,
+      resolveProportion,
+      buildArticulatedMannequin
+    } from "./plugin/ui/mannequin.js";
+    import { JOINT_DEFS, POSE_PRESETS, normalizePose } from "./plugin/ui/poses.js";
+
+    const DEG2RAD = Math.PI / 180;
+    let headRatio = 8.0;
+    let bodyType = "neutral";
+    let surfaceStyle = "smooth";
+    let poseId = "stand";
+    let showRulers = true;
+
+    const camState = { theta: 0.0, phi: 1.50, radius: 4.55, targetY: 0.90 };
+
+    function createStage(canvas) {
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(2 * Math.atan(12 / 50) * 180 / Math.PI, 1, 0.05, 60);
+
+      const hemi = new THREE.HemisphereLight(0xf6f3ee, 0x45505c, 0.45);
+      const key = new THREE.DirectionalLight(0xfffaf2, 1.75);
+      key.position.set(3.2, 4.8, 3.8);
+      const rim = new THREE.DirectionalLight(0xb8d4f0, 0.85);
+      rim.position.set(-3.5, 2.8, -3.5);
+      scene.add(hemi, key, rim);
+
+      const grid = new THREE.GridHelper(3.0, 10, 0x7b96ad, 0x4d5863);
+      grid.material.transparent = true;
+      grid.material.opacity = 0.25;
+      scene.add(grid);
+
+      const subject = new THREE.Group();
+      const rulerGroup = new THREE.Group();
+      scene.add(subject, rulerGroup);
+
+      return { canvas, renderer, scene, camera, subject, rulerGroup };
+    }
+
+    const stages = {
+      chi: createStage(document.getElementById("cvChi")),
+      xbot: createStage(document.getElementById("cvXbot")),
+      michelle: createStage(document.getElementById("cvMichelle"))
+    };
+
+    const mats = {
+      body: new THREE.MeshStandardMaterial({ color: 0xeae4dc, roughness: 0.76, metalness: 0.03 }),
+      joint: new THREE.MeshStandardMaterial({ color: 0xc8beb1, roughness: 0.70, metalness: 0.05 }),
+      muscle: new THREE.MeshStandardMaterial({ color: 0xe3d2c8, roughness: 0.70, metalness: 0.02 }),
+      tendon: new THREE.MeshStandardMaterial({ color: 0xebe5dc, roughness: 0.64, metalness: 0.02 }),
+      bone: new THREE.MeshStandardMaterial({ color: 0xf0ebe2, roughness: 0.58, metalness: 0.02 }),
+      core: new THREE.MeshStandardMaterial({ color: 0xd8c6bc, roughness: 0.78, metalness: 0.02 }),
+      guideLine: new THREE.LineBasicMaterial({ color: 0x5c7288, transparent: true, opacity: 0.58 })
+    };
+
+    function rebuildRulers(stage, totalH, headH) {
+      while (stage.rulerGroup.children.length) {
+        const c = stage.rulerGroup.children[0];
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+        stage.rulerGroup.remove(c);
+      }
+      stage.rulerGroup.visible = showRulers;
+      if (!showRulers || totalH <= 0 || headH <= 0) return;
+
+      const count = Math.round(totalH / headH);
+      for (let i = 0; i <= count; i++) {
+        const y = Math.min(totalH, i * headH);
+        const isHalf = Math.abs(y - totalH * 0.5) < headH * 0.12;
+        const color = isHalf ? 0xe0897b : 0x7299b8;
+        const pts = [new THREE.Vector3(-0.68, y, 0), new THREE.Vector3(0.68, y, 0)];
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: isHalf ? 0.92 : 0.45 })
+        );
+        stage.rulerGroup.add(line);
+      }
+      // 50% exact height dashed-style bar
+      const halfY = totalH * 0.5;
+      const halfLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-0.78, halfY, 0.01),
+          new THREE.Vector3(0.78, halfY, 0.01)
+        ]),
+        new THREE.LineBasicMaterial({ color: 0xf2a65a, transparent: true, opacity: 0.9 })
+      );
+      stage.rulerGroup.add(halfLine);
+    }
+
+    let chiRig = null;
+    function rebuildChi() {
+      const s = stages.chi;
+      while (s.subject.children.length) {
+        const c = s.subject.children[0];
+        c.traverse((n) => { if (n.geometry) n.geometry.dispose(); });
+        s.subject.remove(c);
+      }
+
+      chiRig = buildArticulatedMannequin(mats, { headRatio, bodyType, surfaceStyle });
+      s.subject.add(chiRig.root);
+
+      const poseObj = POSE_PRESETS.find((p) => p.id === poseId) || POSE_PRESETS[0];
+      const pose = normalizePose(poseObj.pose);
+      for (const def of JOINT_DEFS) {
+        const g = chiRig.joints[def.id];
+        const v = pose[def.id];
+        if (!g || !v) continue;
+        g.rotation.order = "XYZ";
+        g.rotation.set((v.rx || 0) * DEG2RAD, (v.ry || 0) * DEG2RAD, (v.rz || 0) * DEG2RAD);
+        if (def.id === "pelvis") {
+          const baseY = g.userData.baseY || 0.86;
+          g.position.y = baseY + (v.ty || 0) * (baseY / 0.92);
+        }
+      }
+
+      s.subject.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(s.subject);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+
+      const prop = chiRig.proportion;
+      const actualHeads = size.y / prop.headH;
+      const pelvisY = chiRig.pelvisBaseY;
+      const crotchY = pelvisY - prop.pelvisH * 0.52;
+      const chestH = prop.torsoH * 0.64;
+      const waistH = prop.torsoH * 0.36;
+      const shoulderY = pelvisY + prop.pelvisH * 0.34 + waistH * 0.94 + chestH * 0.82;
+      const wristY = shoulderY - prop.armUpper - prop.armLower;
+
+      rebuildRulers(s, size.y, prop.headH);
+
+      const surfLabel = surfaceStyle === "planar" ? "解剖块面" : (surfaceStyle === "muscle" ? "肌肉解剖" : "光滑素体");
+      document.getElementById("subChi").textContent =
+        `${headRatio.toFixed(1)}头 · ${bodyType === "male" ? "男性" : bodyType === "female" ? "女性" : "中性"} · ${surfLabel}`;
+
+      document.getElementById("telemetryBar").innerHTML =
+        `<span>标称: <b>${headRatio.toFixed(1)}头</b></span>` +
+        `<span>实测包围盒总高: <b>${size.y.toFixed(3)}m</b></span>` +
+        `<span>头高: <b>${prop.headH.toFixed(3)}m</b></span>` +
+        `<span>实测头身比: <b class="ok">${actualHeads.toFixed(2)} 头</b></span>` +
+        `<span>耻骨占比 (8头标准≈50%): <b>${((crotchY / size.y) * 100).toFixed(1)}%</b></span>` +
+        `<span>垂臂手腕相对耻骨: <b>${((wristY - crotchY) * 100).toFixed(1)} cm</b></span>`;
+    }
+
+    async function loadReferenceGlb(stage, url, targetH = 1.80) {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(url);
+      const root = gltf.scene;
+      root.traverse((n) => {
+        if (n.isMesh) {
+          n.material = mats.body;
+        }
+      });
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const scale = targetH / Math.max(0.01, size.y);
+      root.scale.multiplyScalar(scale);
+      root.updateMatrixWorld(true);
+
+      const box2 = new THREE.Box3().setFromObject(root);
+      const center2 = new THREE.Vector3();
+      box2.getCenter(center2);
+      root.position.x -= center2.x;
+      root.position.z -= center2.z;
+      root.position.y -= box2.min.y;
+      stage.subject.add(root);
+
+      const size2 = new THREE.Vector3();
+      new THREE.Box3().setFromObject(stage.subject).getSize(size2);
+      rebuildRulers(stage, size2.y, size2.y / 7.8);
+    }
+
+    function syncCameras() {
+      const sinPhi = Math.sin(camState.phi);
+      for (const s of Object.values(stages)) {
+        const target = new THREE.Vector3(0, camState.targetY, 0);
+        s.camera.position.set(
+          camState.radius * sinPhi * Math.sin(camState.theta),
+          camState.targetY + camState.radius * Math.cos(camState.phi),
+          camState.radius * sinPhi * Math.cos(camState.theta)
+        );
+        s.camera.lookAt(target);
+        s.camera.updateMatrixWorld();
+      }
+    }
+
+    function resizeAll() {
+      for (const s of Object.values(stages)) {
+        const rect = s.canvas.parentElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          s.renderer.setSize(rect.width, rect.height, false);
+          s.camera.aspect = rect.width / rect.height;
+          s.camera.updateProjectionMatrix();
+        }
+      }
+    }
+
+    function renderLoop() {
+      requestAnimationFrame(renderLoop);
+      for (const s of Object.values(stages)) {
+        s.renderer.render(s.scene, s.camera);
+      }
+    }
+
+    // Shared drag/wheel orbit across all 3 stages
+    for (const s of Object.values(stages)) {
+      let dragging = false;
+      let lx = 0, ly = 0;
+      s.canvas.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lx = e.clientX;
+        ly = e.clientY;
+        s.canvas.setPointerCapture(e.pointerId);
+      });
+      s.canvas.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lx;
+        const dy = e.clientY - ly;
+        lx = e.clientX;
+        ly = e.clientY;
+        camState.theta -= dx * 0.008;
+        camState.phi = Math.max(0.15, Math.min(Math.PI - 0.15, camState.phi - dy * 0.006));
+        syncCameras();
+      });
+      s.canvas.addEventListener("pointerup", () => { dragging = false; });
+      s.canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        camState.radius = Math.max(1.5, Math.min(10, camState.radius * Math.exp(e.deltaY * 0.001)));
+        syncCameras();
+      }, { passive: false });
+    }
+
+    // Wire UI
+    const propBtns = document.getElementById("propBtns");
+    for (const p of PROPORTION_PRESETS) {
+      const b = document.createElement("button");
+      b.className = "btn" + (Math.abs(p.ratio - headRatio) < 0.05 ? " active" : "");
+      b.textContent = p.name;
+      b.addEventListener("click", () => {
+        headRatio = p.ratio;
+        document.getElementById("slRatio").value = String(Math.max(4.5, Math.min(8.0, headRatio)));
+        document.getElementById("valRatio").textContent = `${headRatio.toFixed(1)}头`;
+        propBtns.querySelectorAll(".btn").forEach((x) => x.classList.toggle("active", x === b));
+        rebuildChi();
+      });
+      propBtns.appendChild(b);
+    }
+
+    document.getElementById("slRatio").addEventListener("input", (e) => {
+      headRatio = Math.round(Number(e.target.value) * 10) / 10;
+      document.getElementById("valRatio").textContent = `${headRatio.toFixed(1)}头`;
+      propBtns.querySelectorAll(".btn").forEach((x) => x.classList.toggle("active", x.textContent === `${headRatio.toFixed(1)}头`));
+      rebuildChi();
+    });
+
+    document.querySelectorAll("#bodyBtns .btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        bodyType = b.dataset.body;
+        document.querySelectorAll("#bodyBtns .btn").forEach((x) => x.classList.toggle("active", x === b));
+        rebuildChi();
+      });
+    });
+
+    document.querySelectorAll("#surfBtns .btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        surfaceStyle = b.dataset.surf;
+        document.querySelectorAll("#surfBtns .btn").forEach((x) => x.classList.toggle("active", x === b));
+        rebuildChi();
+      });
+    });
+
+    document.querySelectorAll("#poseBtns .btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        poseId = b.dataset.pose;
+        document.querySelectorAll("#poseBtns .btn").forEach((x) => x.classList.toggle("active", x === b));
+        rebuildChi();
+      });
+    });
+
+    document.querySelectorAll("#viewBtns .btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const v = b.dataset.view;
+        document.querySelectorAll("#viewBtns .btn").forEach((x) => x.classList.toggle("active", x === b));
+        if (v === "front") { camState.theta = 0.0; camState.phi = 1.50; }
+        else if (v === "side") { camState.theta = Math.PI / 2; camState.phi = 1.50; }
+        else if (v === "back") { camState.theta = Math.PI; camState.phi = 1.50; }
+        else { camState.theta = 0.42; camState.phi = 1.40; }
+        syncCameras();
+      });
+    });
+
+    document.getElementById("btnToggleRuler").addEventListener("click", (e) => {
+      showRulers = !showRulers;
+      e.target.classList.toggle("active", showRulers);
+      e.target.textContent = showRulers ? "头身刻度线:开" : "头身刻度线:关";
+      stages.chi.rulerGroup.visible = showRulers;
+      stages.xbot.rulerGroup.visible = showRulers;
+      stages.michelle.rulerGroup.visible = showRulers;
+    });
+
+    window.addEventListener("resize", resizeAll);
+    resizeAll();
+    rebuildChi();
+    syncCameras();
+    renderLoop();
+
+    Promise.all([
+      loadReferenceGlb(stages.xbot, "/benchmark_assets/Xbot.glb", 1.80)
+        .then(() => { const el = document.getElementById("loadXbot"); if (el) el.style.display = "none"; }),
+      loadReferenceGlb(stages.michelle, "/benchmark_assets/Michelle.glb", 1.76)
+        .then(() => { const el = document.getElementById("loadMichelle"); if (el) el.style.display = "none"; })
+    ]).catch((err) => {
+      console.error("Failed loading reference GLBs", err);
+    });
+  </script>
+</body>
+</html>

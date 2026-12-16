@@ -1,0 +1,3889 @@
+// chi3d (xnye.chi3d) - Studio UI Controller
+// Viewport-first architecture, direct 3D joint drag sync, interactive Light Sphere,
+// SVG body map, 24 human poses with undo stack, full 2.8~8.0 head-ratio expansion,
+// collapsible inspector sheet, dual-mode switching, and 1-tap smart stamping.
+
+import {
+  Chi3DScene,
+  MODEL_DEFS,
+  MODEL_MAP,
+  PROPORTION_PRESETS,
+  resolveProportion,
+  BODY_TYPE_PRESETS,
+  BODY_TYPE_MAP,
+  MODEL_STYLES,
+  resolveStyle,
+  isStyleAllowedForRatio,
+  FOCAL_MIN_MM,
+  FOCAL_MAX_MM,
+  FOCAL_DEFAULT_MM,
+  focalToFovDeg,
+  resolveFocalHint,
+  LIGHT_PRESETS,
+  CLOTH_PRESETS,
+  CLOTH_INNER_OPTIONS,
+  CLOTH_FLOOR_MODES,
+  CLOTH_PROP_VIS,
+  CLOTH_FABRICS,
+  CLOTH_STYLES,
+  CLOTH_PATTERNS,
+  getClothPresetDef,
+  getClothInnerOptions,
+  getClothInnerDef,
+  getDefaultClothState,
+  normalizeClothState
+} from "./scene.js";
+import { base64ToArrayBuffer } from "./importer.js";
+import {
+  JOINT_DEFS,
+  JOINT_MAP,
+  POSE_CATEGORIES,
+  POSE_PRESETS,
+  normalizePose,
+  compactPose,
+  mirrorPose,
+  mergePoseByScope,
+  getPoseRecommendedCamera,
+  getPoseDefaultExtremities,
+  generateRandomPose
+} from "./poses.js";
+import {
+  getPoseControls,
+  hasPoseControls,
+  getDefaultPoseControlValues,
+  normalizePoseControlValues,
+  arePoseControlsAtDefault,
+  evaluatePoseWithControls
+} from "./pose-controls.js";
+import { buildPoseIconSvg } from "./pose-icons.js";
+import {
+  HAND_CATEGORIES,
+  FOOT_CATEGORIES,
+  HAND_PRESETS,
+  FOOT_PRESETS,
+  DEFAULT_EXTREMITIES,
+  normalizeExtremities,
+  mirrorExtremities,
+  resolveHandPreset,
+  resolveFootPreset
+} from "./extremities.js";
+import {
+  queryDocumentStatus,
+  executeSmartStamp,
+  exportTransparentPng,
+  pollFileSaveStatus
+} from "./stamp.js";
+
+const PANEL_ID = "studio";
+const STATE_KEY = "chi3d_state_v1";
+const CUSTOM_POSES_KEY = "chi3d_poses_v1";
+const WORKSHOP_BOUNDS = { width: 340, height: 480 };
+const WORKSHOP_LIMITS = { minW: 280, maxW: 560, minH: 360, maxH: 640 };
+const REF_BOUNDS = { width: 220, height: 260 };
+const REF_LIMITS = { minW: 150, maxW: 480, minH: 160, maxH: 580 };
+const MAX_UNDO = 24;
+
+function clampBounds(bounds, limits, fallback) {
+  const w = Number(bounds && bounds.width);
+  const h = Number(bounds && bounds.height);
+  return {
+    width: Math.round(Math.max(limits.minW, Math.min(limits.maxW, Number.isFinite(w) ? w : fallback.width))),
+    height: Math.round(Math.max(limits.minH, Math.min(limits.maxH, Number.isFinite(h) ? h : fallback.height)))
+  };
+}
+
+const LAYER_COLORS = [
+  { id: 0, hex: null, label: "无" },
+  { id: 1, hex: "#C97B7A", label: "红" },
+  { id: 2, hex: "#D49B6A", label: "橙" },
+  { id: 3, hex: "#D8C37A", label: "黄" },
+  { id: 4, hex: "#7FA88A", label: "绿" },
+  { id: 5, hex: "#7299B8", label: "蓝" },
+  { id: 6, hex: "#A484B0", label: "紫" },
+  { id: 7, hex: "#9E8578", label: "棕" },
+  { id: 8, hex: "#869AA6", label: "灰" }
+];
+
+const LIGHT_PRESET_DOT_GRAD = {
+  rembrandt: "radial-gradient(circle at 72% 28%, #fff6e5 0%, #7d8691 58%, #2b3138 100%)",
+  top: "radial-gradient(circle at 50% 14%, #fff6e5 0%, #7d8691 55%, #2b3138 100%)",
+  rim: "radial-gradient(circle at 50% 50%, #2a3038 40%, #8fb8dc 92%, #eef6ff 100%)",
+  front: "radial-gradient(circle at 54% 42%, #fffaf0 0%, #9fa7b0 68%, #47505a 100%)",
+  dramatic: "radial-gradient(circle at 90% 48%, #fff6e5 0%, #6d757e 45%, #1d2228 92%)",
+  custom: "conic-gradient(from 40deg, #e8d5b7, #7299b8, #4b5563, #e8d5b7)"
+};
+
+const PRIMITIVE_HINTS = {
+  cube: { title: "立方体", desc: "练习一点/两点/三点透视与三大面受光关系" },
+  sphere: { title: "石膏球", desc: "观察明暗交界线、高光、反光与投影过渡" },
+  cylinder: { title: "圆柱体", desc: "辅助理解肢体圆柱体块与曲面渐变光影" },
+  cone: { title: "圆锥体", desc: "观察尖端收敛透视与锥面高光衰减" },
+  refbox: { title: "透视参照盒", desc: "作为人物与构图的空间体块比例参照框" }
+};
+
+// ---- Host Bridge Helpers ----
+
+async function hostInvoke(method, args) {
+  if (!window.reverie || typeof window.reverie.invokeAsync !== "function") {
+    return { ok: false, error: "preview mode" };
+  }
+  try {
+    return (await window.reverie.invokeAsync(method, args || {})) || { ok: false, error: "empty" };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+async function storeGetJson(key) {
+  const res = await hostInvoke("store.get", { key });
+  if (!res.ok || !res.value || typeof res.value.value !== "string" || !res.value.value) return null;
+  try {
+    return JSON.parse(res.value.value);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function storeSetJson(key, obj) {
+  try {
+    const text = JSON.stringify(obj);
+    if (text.length > 7800) return false;
+    const res = await hostInvoke("store.set", { key, value: text });
+    return !!(res && res.ok);
+  } catch (_) {
+    return false;
+  }
+}
+
+// ---- Adaptive Light/Dark Theme Detection from --rv-bg ----
+
+function parseRgbColor(str) {
+  if (!str) return null;
+  const s = str.trim();
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16)
+    ];
+  }
+  const rgb = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+  if (rgb) {
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  }
+  return null;
+}
+
+function syncHostThemeClass() {
+  const style = getComputedStyle(document.documentElement);
+  const bgVal = style.getPropertyValue("--rv-bg") || style.getPropertyValue("--c-bg");
+  const rgb = parseRgbColor(bgVal);
+  if (rgb) {
+    const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+    const isLight = lum > 0.58;
+    document.body.classList.toggle("theme-light", isLight);
+    if (typeof scene !== "undefined" && scene) {
+      scene.setLightTheme(isLight);
+    }
+  }
+}
+
+// ---- Custom In-Page Toast ----
+
+const toastEl = document.getElementById("toastEl");
+let toastTimer = null;
+
+function showToast(msg, durationMs = 1800) {
+  if (!toastEl || !msg) return;
+  toastEl.textContent = String(msg);
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove("show");
+  }, durationMs);
+}
+
+// ---- App State ----
+
+const state = {
+  uiMode: "workshop",       // "workshop" | "reference"
+  workshopBounds: { ...WORKSHOP_BOUNDS },
+  refBounds: { ...REF_BOUNDS },
+  activeTab: "pose",        // "model" | "pose" | "light" | "stamp"
+  drawerCollapsed: false,
+  poseSub: "presets",       // "presets" | "extremities" | "joints" | "saved"
+  clothSub: "presets",      // "presets" | "obstacles" | "wind"
+  poseCat: "all",           // "all" | "daily" | "action" | "floor" | "illust" | "music"
+  poseScope: "full",        // "full" | "upper" | "lower"
+  ikMode: false,
+  extPart: "hand",          // "hand" | "foot"
+  extSide: "both",          // "both" | "l" | "r"
+  extHandCat: "all",
+  extFootCat: "all",
+  detailSide: "r",          // "l" | "r" for standalone hand/foot models
+  modelId: "mannequin",
+  headRatio: 6.5,
+  bodyType: "neutral",
+  surfaceStyle: "smooth",
+  renderStyle: "clay",
+  toonOutline: true,
+  showGrid: true,
+  showCom: false,
+  showGroundContact: false,
+  viewLocked: false,
+  selectedJointId: null,
+  selectedExtJointId: null,
+  activePoseId: "stand",
+  poseControls: getDefaultPoseControlValues("stand"),
+  poseMirrored: false,
+  morphTrayCollapsed: false,
+  pose: normalizePose(POSE_PRESETS[0].pose),
+  extremities: normalizeExtremities(getPoseDefaultExtremities("stand")),
+  cloth: getDefaultClothState("pleat_skirt"),
+  lightPresetId: "rembrandt",
+  lighting: {
+    keyAz: 42,
+    keyEl: 46,
+    keyInt: 1.75,
+    rimAz: -135,
+    rimInt: 0.85,
+    ambInt: 0.42
+  },
+  stamp: {
+    outputMode: "export",   // "export" | "download"
+    layerName: "3D参考图层",
+    opacity: 75,
+    colorLabel: 5,
+    res: 1536,
+    autoTransform: true,
+    includeGrid: false
+  },
+  customPoses: [] // [{ id, name, pose }] max 6
+};
+
+let docStatus = null;
+let isBusy = false;
+let saveTimer = null;
+let overlaysMenuOpen = false;
+let hudHelpOpen = false;
+let helpHighlightTimer = 0;
+const poseUndoStack = [];
+
+function pushPoseUndo() {
+  poseUndoStack.push({
+    activePoseId: state.activePoseId,
+    poseControls: { ...state.poseControls },
+    poseMirrored: state.poseMirrored,
+    pose: compactPose(state.pose),
+    extremities: { ...state.extremities }
+  });
+  if (poseUndoStack.length > MAX_UNDO) poseUndoStack.shift();
+  updateUndoButton();
+}
+
+function updateUndoButton() {
+  const btn = document.getElementById("btnUndoPose");
+  if (btn) btn.disabled = poseUndoStack.length === 0;
+}
+
+// ---- Initialize 3D Scene ----
+
+const viewportWrap = document.getElementById("viewportWrap");
+const viewportCanvas = document.getElementById("viewportCanvas");
+
+const scene = new Chi3DScene(viewportCanvas, {
+  onJointSelect(jointId) {
+    state.selectedJointId = jointId;
+    renderJointHudBar();
+    renderBodyMapSelection();
+    renderJointSliders();
+    scheduleSaveState();
+  },
+  onJointDragStart() {
+    pushPoseUndo();
+  },
+  onJointDrag(jointId, jointVals) {
+    const wasPreset = state.activePoseId !== "custom";
+    state.activePoseId = "custom";
+    state.poseMirrored = false;
+    state.pose[jointId] = { ...jointVals };
+    if (wasPreset) {
+      document.querySelectorAll("#posePresetGrid .tile.active").forEach((b) => b.classList.remove("active"));
+      renderPoseMorphControls();
+    }
+    if (state.poseSub === "joints" && state.selectedJointId === jointId) {
+      syncJointSliderValues(jointId);
+    }
+  },
+  onIkDrag(rootId, midId, nextPose) {
+    const wasPreset = state.activePoseId !== "custom";
+    state.activePoseId = "custom";
+    state.poseMirrored = false;
+    if (nextPose[rootId]) state.pose[rootId] = { ...nextPose[rootId] };
+    if (nextPose[midId]) state.pose[midId] = { ...nextPose[midId] };
+    if (wasPreset) {
+      document.querySelectorAll("#posePresetGrid .tile.active").forEach((b) => b.classList.remove("active"));
+      renderPoseMorphControls();
+    }
+    if (state.poseSub === "joints" && (state.selectedJointId === rootId || state.selectedJointId === midId)) {
+      syncJointSliderValues(state.selectedJointId);
+    }
+  },
+  onFocalChange() {
+    syncFocalControl();
+  },
+  onLockedTouch() {
+    showToast("视角已锁定，点右上角锁图标解锁", 1300);
+  },
+  onInteractionEnd() {
+    setActiveCameraViewChip(null);
+    scheduleSaveState();
+  }
+});
+
+scene.setPose(state.pose);
+scene.setExtremities(state.extremities);
+scene.setDetailSide(state.detailSide, false);
+scene.setSelectedJoint(null);
+
+// Responsive viewport resize + GPU-composited bottom inspector inset sync
+let viewportSyncRaf = 0;
+let isWindowResizing = false;
+let resizeCooldownUntil = 0;
+let lastSelfBounds = null;
+
+function markSelfBounds(width, height, cooldownMs = 260) {
+  const now = performance.now();
+  lastSelfBounds = { width: Math.round(width), height: Math.round(height), at: now };
+  if (now + cooldownMs > resizeCooldownUntil) {
+    resizeCooldownUntil = now + cooldownMs;
+  }
+}
+
+function getInspectorInsetPx() {
+  if (state.uiMode === "reference" || state.drawerCollapsed) return 0;
+  const sheet = document.getElementById("inspectorSheet");
+  return (sheet && sheet.offsetHeight) || 192;
+}
+
+function applyViewportSizeNow() {
+  viewportSyncRaf = 0;
+  if (isWindowResizing) return;
+  const rect = viewportWrap.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    scene.resize(rect.width, rect.height);
+    scene.setBottomInset(getInspectorInsetPx(), false);
+  }
+}
+
+function syncViewportSize(immediate = false) {
+  if (isWindowResizing) return;
+  if (immediate) {
+    if (viewportSyncRaf) {
+      cancelAnimationFrame(viewportSyncRaf);
+      viewportSyncRaf = 0;
+    }
+    applyViewportSizeNow();
+    return;
+  }
+  if (!viewportSyncRaf) {
+    viewportSyncRaf = requestAnimationFrame(applyViewportSizeNow);
+  }
+}
+
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(() => syncViewportSize()).observe(viewportWrap);
+}
+window.addEventListener("resize", () => syncViewportSize());
+requestAnimationFrame(() => syncViewportSize(true));
+
+// ---- Persistence (throttled store.set) ----
+
+function buildSnapshot() {
+  return {
+    v: 5,
+    uiMode: state.uiMode,
+    workshopBounds: { ...state.workshopBounds },
+    refBounds: { ...state.refBounds },
+    activeTab: state.activeTab,
+    drawerCollapsed: state.drawerCollapsed,
+    poseSub: state.poseSub,
+    clothSub: state.clothSub,
+    poseCat: state.poseCat,
+    poseScope: state.poseScope,
+    ikMode: state.ikMode || undefined,
+    extPart: state.extPart,
+    extSide: state.extSide,
+    detailSide: state.detailSide,
+    modelId: state.modelId === "external" ? "mannequin" : state.modelId,
+    headRatio: Math.round(state.headRatio * 10) / 10,
+    bodyType: state.bodyType,
+    surfaceStyle: state.surfaceStyle,
+    renderStyle: state.renderStyle === "original" ? "clay" : state.renderStyle,
+    toonOutline: state.toonOutline,
+    showGrid: state.showGrid,
+    showCom: state.showCom,
+    showGroundContact: state.showGroundContact,
+    viewLocked: state.viewLocked,
+    activePoseId: state.activePoseId,
+    poseControls: hasPoseControls(state.activePoseId) ? { ...state.poseControls } : undefined,
+    poseMirrored: state.poseMirrored || undefined,
+    morphTrayCollapsed: state.morphTrayCollapsed || undefined,
+    pose: compactPose(state.pose),
+    extremities: { ...state.extremities },
+    cloth: { ...state.cloth },
+    camera: scene.getCameraSnapshot(),
+    lightPresetId: state.lightPresetId,
+    lighting: state.lighting,
+    stamp: state.stamp
+  };
+}
+
+function scheduleSaveState(delayMs = 320) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    storeSetJson(STATE_KEY, buildSnapshot());
+  }, delayMs);
+}
+
+async function restoreFromStore() {
+  const saved = await storeGetJson(STATE_KEY);
+  const savedPoses = await storeGetJson(CUSTOM_POSES_KEY);
+  if (Array.isArray(savedPoses)) {
+    state.customPoses = savedPoses.slice(0, 6);
+  }
+
+  if (saved && typeof saved === "object") {
+    if (saved.modelId && MODEL_MAP[saved.modelId]) {
+      state.modelId = saved.modelId;
+    }
+    if (typeof saved.headRatio === "number" && Number.isFinite(saved.headRatio)) {
+      state.headRatio = resolveProportion(saved.headRatio).ratio;
+    } else if (typeof saved.proportionId === "string") {
+      state.headRatio = resolveProportion(saved.proportionId).ratio;
+    }
+    if (saved.bodyType && BODY_TYPE_MAP[saved.bodyType]) {
+      state.bodyType = saved.bodyType;
+    }
+    if (typeof saved.surfaceStyle === "string" && MODEL_STYLES.some((s) => s.id === saved.surfaceStyle)) {
+      state.surfaceStyle = saved.surfaceStyle;
+      if (!isStyleAllowedForRatio(state.surfaceStyle, state.headRatio)) state.surfaceStyle = "smooth";
+    }
+    if (saved.renderStyle === "clay" || saved.renderStyle === "toon" || saved.renderStyle === "wireframe") {
+      state.renderStyle = saved.renderStyle;
+    }
+    if (typeof saved.toonOutline === "boolean") state.toonOutline = saved.toonOutline;
+    if (typeof saved.showGrid === "boolean") state.showGrid = saved.showGrid;
+    if (typeof saved.showCom === "boolean") state.showCom = saved.showCom;
+    if (typeof saved.showGroundContact === "boolean") state.showGroundContact = saved.showGroundContact;
+    if (typeof saved.viewLocked === "boolean") state.viewLocked = saved.viewLocked;
+    if (typeof saved.drawerCollapsed === "boolean") state.drawerCollapsed = saved.drawerCollapsed;
+    if (saved.poseSub && ["presets", "extremities", "joints", "saved"].includes(saved.poseSub)) {
+      state.poseSub = saved.poseSub;
+    }
+    if (saved.clothSub && ["presets", "obstacles", "wind"].includes(saved.clothSub)) {
+      state.clothSub = saved.clothSub;
+    } else if (saved.cloth && ["presets", "obstacles", "wind"].includes(saved.cloth.subTab)) {
+      state.clothSub = saved.cloth.subTab;
+    }
+    if (saved.poseCat && POSE_CATEGORIES.some((c) => c.id === saved.poseCat)) {
+      state.poseCat = saved.poseCat;
+    }
+    if (["full", "upper", "lower"].includes(saved.poseScope)) {
+      state.poseScope = saved.poseScope;
+    }
+    if (typeof saved.ikMode === "boolean") {
+      state.ikMode = saved.ikMode;
+    }
+    if (saved.extPart === "hand" || saved.extPart === "foot") state.extPart = saved.extPart;
+    if (["both", "l", "r"].includes(saved.extSide)) state.extSide = saved.extSide;
+    if (saved.detailSide === "l" || saved.detailSide === "r") state.detailSide = saved.detailSide;
+    if (typeof saved.activePoseId === "string") state.activePoseId = saved.activePoseId;
+    if (typeof saved.poseMirrored === "boolean") state.poseMirrored = saved.poseMirrored;
+    if (typeof saved.morphTrayCollapsed === "boolean") state.morphTrayCollapsed = saved.morphTrayCollapsed;
+    state.poseControls = normalizePoseControlValues(state.activePoseId, saved.poseControls);
+    if (saved.pose && typeof saved.pose === "object") {
+      state.pose = normalizePose(saved.pose);
+    }
+    if (saved.extremities && typeof saved.extremities === "object") {
+      state.extremities = normalizeExtremities(saved.extremities);
+    } else if (typeof saved.activePoseId === "string") {
+      state.extremities = normalizeExtremities(getPoseDefaultExtremities(saved.activePoseId));
+    }
+    if (saved.cloth && typeof saved.cloth === "object") {
+      state.cloth = normalizeClothState(saved.cloth);
+    }
+    if (typeof saved.lightPresetId === "string") state.lightPresetId = saved.lightPresetId;
+    if (saved.lighting && typeof saved.lighting === "object") {
+      Object.assign(state.lighting, saved.lighting);
+    }
+    if (saved.stamp && typeof saved.stamp === "object") {
+      Object.assign(state.stamp, saved.stamp);
+      state.stamp.outputMode = state.stamp.outputMode === "download" ? "download" : "export";
+    }
+    if (saved.activeTab && ["model", "pose", "light", "stamp"].includes(saved.activeTab)) {
+      state.activeTab = saved.activeTab;
+    }
+    if (saved.uiMode === "reference" || saved.uiMode === "workshop") {
+      state.uiMode = saved.uiMode;
+    }
+    if (saved.workshopBounds && typeof saved.workshopBounds === "object") {
+      state.workshopBounds = clampBounds(saved.workshopBounds, WORKSHOP_LIMITS, WORKSHOP_BOUNDS);
+    }
+    if (saved.refBounds && typeof saved.refBounds === "object") {
+      state.refBounds = clampBounds(saved.refBounds, REF_LIMITS, REF_BOUNDS);
+    }
+
+    scene.setMannequinConfig({
+      headRatio: state.headRatio,
+      bodyType: state.bodyType,
+      surfaceStyle: state.surfaceStyle
+    }, false);
+    scene.setDetailSide(state.detailSide, false);
+    scene.setExtremities(state.extremities);
+    scene.setClothState(state.cloth, { warmUp: true });
+    scene.setModel(state.modelId, false);
+    scene.setPose(state.pose);
+    scene.setExtremities(state.extremities);
+    scene.setSelectedJoint(null);
+    scene.setIkMode(state.ikMode);
+    scene.setRenderStyle(state.renderStyle);
+    scene.setToonOutline(state.toonOutline);
+    scene.setShowGrid(state.showGrid);
+    scene.setShowCom(state.showCom);
+    scene.setShowGroundContact(state.showGroundContact);
+    scene.setViewLocked(state.viewLocked);
+    scene.setLighting(state.lighting);
+    if (saved.camera) {
+      scene.applyCameraSnapshot(saved.camera);
+    } else {
+      scene.resetCamera();
+    }
+  }
+
+  applyUiMode(state.uiMode, false);
+  applyDrawerState(false, false);
+  setActiveTab(state.activeTab, false, false);
+  setPoseSub(state.poseSub, false);
+  syncAllUI();
+}
+
+// ---- Host Status & Dual Mode Switching ----
+
+function pushHostStatus() {
+  hostInvoke("panel.setStatus", {
+    id: PANEL_ID,
+    text: "chi3d",
+    subText: "",
+    color: "#7299B8"
+  });
+}
+
+async function applyUiMode(mode, notifyHost = true) {
+  state.uiMode = mode === "reference" ? "reference" : "workshop";
+  const isRef = state.uiMode === "reference";
+  document.body.classList.toggle("ref-mode", isRef);
+  if (isRef) {
+    setOverlaysMenuOpen(false);
+  }
+
+  scene.setSelectedJoint(isRef ? null : state.selectedJointId);
+  scene.setHideIkHandles(isRef);
+  scene.setBottomInset(getInspectorInsetPx(), false);
+  renderJointHudBar();
+  updateHudButtons();
+
+  if (notifyHost) {
+    const target = isRef ? state.refBounds : state.workshopBounds;
+    markSelfBounds(target.width, target.height, 360);
+    await hostInvoke("panel.setBounds", {
+      id: PANEL_ID,
+      width: target.width,
+      height: target.height,
+      collapsed: false,
+      persist: true
+    });
+    pushHostStatus();
+    scheduleSaveState(80);
+  }
+  requestAnimationFrame(() => syncViewportSize());
+}
+
+function applyDrawerState(save = true, animate = true) {
+  document.body.classList.toggle("drawer-collapsed", !!state.drawerCollapsed);
+  const btn = document.getElementById("btnToggleDrawer");
+  if (btn) {
+    const label = state.drawerCollapsed ? "展开面板" : "收起面板";
+    btn.dataset.help = label;
+    btn.setAttribute("aria-label", label);
+  }
+  if (hudHelpOpen) renderHudHelpOverlay();
+  const canAnim = animate && document.body.classList.contains("motion-ready") && state.uiMode !== "reference";
+  scene.setBottomInset(getInspectorInsetPx(), canAnim);
+  if (save) scheduleSaveState();
+}
+
+function setActiveTab(tabId, allowCollapseToggle = true, save = true) {
+  if (allowCollapseToggle && state.activeTab === tabId && !state.drawerCollapsed) {
+    state.drawerCollapsed = true;
+    applyDrawerState(save, true);
+    return;
+  }
+  const wasCollapsed = state.drawerCollapsed;
+  state.activeTab = tabId;
+  state.drawerCollapsed = false;
+  applyDrawerState(false, wasCollapsed);
+
+  document.querySelectorAll("#dockTabs .dock-tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabId);
+  });
+  document.querySelectorAll(".sheet-pane").forEach((p) => {
+    p.classList.toggle("active", p.id === "pane-" + tabId);
+  });
+  if (tabId === "light") {
+    scheduleLightSphereRender();
+  } else if (tabId === "stamp") {
+    refreshDocStatus();
+  }
+  if (save) scheduleSaveState();
+}
+
+function setPoseSub(subId, save = true) {
+  state.poseSub = subId;
+  document.querySelectorAll("#poseSubSeg .tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.sub === subId);
+  });
+  if (state.modelId === "mannequin") {
+    document.querySelectorAll("#poseMannequinSection .sub-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === "poseSub-" + subId);
+    });
+  }
+  if (subId === "joints" && state.modelId === "mannequin" && !state.selectedJointId) {
+    state.selectedJointId = "chest";
+    scene.setSelectedJoint("chest");
+    renderJointHudBar();
+    renderBodyMapSelection();
+    renderJointSliders();
+  }
+  if (subId === "extremities") {
+    renderExtremityControls();
+  }
+  if (save) scheduleSaveState();
+}
+
+// ---- Viewport HUD Rendering, Display Aids Popover & "?" Guide ----
+
+function clearHelpHighlights() {
+  clearTimeout(helpHighlightTimer);
+  document.querySelectorAll(".is-help-highlight").forEach((el) => {
+    el.classList.remove("is-help-highlight");
+  });
+}
+
+function setOverlaysMenuOpen(open) {
+  overlaysMenuOpen = !!open;
+  if (overlaysMenuOpen && hudHelpOpen) setHudHelpOpen(false);
+  const pop = document.getElementById("hudOverlaysPopover");
+  const btn = document.getElementById("btnOverlaysMenu");
+  if (pop) pop.classList.toggle("open", overlaysMenuOpen);
+  if (btn) {
+    btn.classList.toggle("active", overlaysMenuOpen);
+    btn.setAttribute("aria-expanded", overlaysMenuOpen ? "true" : "false");
+  }
+}
+
+function setHudHelpOpen(open) {
+  hudHelpOpen = !!open;
+  if (hudHelpOpen && overlaysMenuOpen) setOverlaysMenuOpen(false);
+  clearHelpHighlights();
+  const overlay = document.getElementById("hudHelpOverlay");
+  const btn = document.getElementById("btnHudHelp");
+  if (hudHelpOpen) renderHudHelpOverlay();
+  if (overlay) {
+    overlay.classList.toggle("open", hudHelpOpen);
+    overlay.setAttribute("aria-hidden", hudHelpOpen ? "false" : "true");
+  }
+  if (btn) {
+    btn.classList.toggle("active", hudHelpOpen);
+    btn.setAttribute("aria-pressed", hudHelpOpen ? "true" : "false");
+  }
+}
+
+function isVisibleEl(el) {
+  if (!el) return false;
+  if (el.getClientRects().length === 0) return false;
+  let cur = el;
+  while (cur && cur.nodeType === 1) {
+    const st = getComputedStyle(cur);
+    if (st.display === "none" || st.visibility === "hidden") return false;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+function clonePrimaryIconSvg(btn) {
+  if (!btn) return null;
+  const svgs = Array.from(btn.querySelectorAll("svg.ic"));
+  const visible = svgs.find((s) => getComputedStyle(s).display !== "none") || svgs[0];
+  return visible ? visible.cloneNode(true) : null;
+}
+
+function renderHudHelpOverlay() {
+  const list = document.getElementById("hudHelpList");
+  const foot = document.getElementById("hudHelpFoot");
+  if (!list) return;
+  list.innerHTML = "";
+
+  const isRef = state.uiMode === "reference";
+  const sections = [];
+
+  const tlBtns = Array.from(document.querySelectorAll("#styleSeg .seg-btn")).filter(isVisibleEl);
+  if (tlBtns.length) {
+    sections.push({
+      title: "左上 · 着色",
+      items: tlBtns.map((b) => ({ label: b.dataset.help || b.getAttribute("aria-label") || "", target: b }))
+    });
+  }
+
+  const trBtns = Array.from(document.querySelectorAll("#hudUtilGroup .hud-item"))
+    .filter((b) => b.id !== "btnHudHelp" && isVisibleEl(b));
+  if (trBtns.length) {
+    sections.push({
+      title: "右上 · 视口",
+      items: trBtns.map((b) => ({ label: b.dataset.help || b.getAttribute("aria-label") || "", target: b }))
+    });
+  }
+
+  const camSeg = document.getElementById("cameraAngles");
+  if (!isRef && isVisibleEl(camSeg)) {
+    const sampleBtn = camSeg.querySelector('.seg-btn[data-view="threeQuarter"]') || camSeg.querySelector(".seg-btn");
+    sections.push({
+      title: "左下 · 视角",
+      items: [{ label: "正/3⁄4/侧/背/顶/仰", target: camSeg, iconFrom: sampleBtn }]
+    });
+  }
+
+  const brBtns = [
+    ...Array.from(document.querySelectorAll("#hudContextGroup .hud-item")).filter(isVisibleEl),
+    ...Array.from(document.querySelectorAll("#hudViewGroup .hud-item")).filter(isVisibleEl)
+  ];
+  if (brBtns.length) {
+    sections.push({
+      title: "右下 · 操控",
+      items: brBtns.map((b) => ({ label: b.dataset.help || b.getAttribute("aria-label") || "", target: b }))
+    });
+  }
+
+  for (const sec of sections) {
+    const secEl = document.createElement("div");
+    secEl.className = "hud-help-sec";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "hud-help-sec-title";
+    titleEl.textContent = sec.title;
+    secEl.appendChild(titleEl);
+
+    const itemsWrap = document.createElement("div");
+    itemsWrap.className = "hud-help-items";
+
+    for (const item of sec.items) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "hud-help-chip";
+      const icon = clonePrimaryIconSvg(item.iconFrom || item.target);
+      if (icon) chip.appendChild(icon);
+      const span = document.createElement("span");
+      span.textContent = item.label;
+      chip.appendChild(span);
+
+      const highlightTarget = () => {
+        clearHelpHighlights();
+        if (item.target) item.target.classList.add("is-help-highlight");
+      };
+      chip.addEventListener("pointerenter", highlightTarget);
+      chip.addEventListener("pointerleave", clearHelpHighlights);
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        highlightTarget();
+        helpHighlightTimer = setTimeout(clearHelpHighlights, 950);
+      });
+      itemsWrap.appendChild(chip);
+    }
+
+    secEl.appendChild(itemsWrap);
+    list.appendChild(secEl);
+  }
+
+  if (foot) {
+    if (isRef) {
+      foot.textContent = "单指旋转 · 双指缩放平移 · 点空白处关闭";
+    } else if (state.modelId === "mannequin") {
+      foot.textContent = "单指旋转 · 双指缩放平移 · 点选关节直拖";
+    } else if (state.modelId === "cloth") {
+      foot.textContent = "单指旋转 · 双指缩放平移 · 辅助内可开关沟线与描边";
+    } else {
+      foot.textContent = "单指旋转 · 双指缩放平移 · 顶部「显示辅助」控网格";
+    }
+  }
+}
+
+function updateHudButtons() {
+  const btnLock = document.getElementById("btnLockView");
+  if (btnLock) {
+    btnLock.classList.toggle("warn", state.viewLocked);
+    btnLock.setAttribute("aria-pressed", state.viewLocked ? "true" : "false");
+    const lockHelp = state.viewLocked ? "解锁视角" : "锁定视角";
+    btnLock.dataset.help = lockHelp;
+    btnLock.setAttribute("aria-label", lockHelp);
+  }
+
+  const isCloth = state.modelId === "cloth";
+  const isMannequin = state.modelId === "mannequin";
+
+  // Display Aids Popover switches & rows
+  const swGrid = document.getElementById("ovSwGrid");
+  if (swGrid) swGrid.classList.toggle("on", !!state.showGrid);
+
+  const rowCom = document.getElementById("ovRowCom");
+  const swCom = document.getElementById("ovSwCom");
+  if (rowCom) rowCom.style.display = isCloth ? "none" : "flex";
+  if (swCom) swCom.classList.toggle("on", !!state.showCom);
+
+  const rowContact = document.getElementById("ovRowContact");
+  const swContact = document.getElementById("ovSwContact");
+  if (rowContact) rowContact.style.display = isCloth ? "none" : "flex";
+  if (swContact) swContact.classList.toggle("on", !!state.showGroundContact);
+
+  const rowCrease = document.getElementById("ovRowClothCrease");
+  const swCrease = document.getElementById("ovSwClothCrease");
+  if (rowCrease) rowCrease.style.display = isCloth ? "flex" : "none";
+  if (swCrease) swCrease.classList.toggle("on", !!state.cloth.showCrease);
+
+  const showOutline = state.renderStyle === "toon" && isCloth;
+  const rowOutline = document.getElementById("ovRowToonOutline");
+  const swOutline = document.getElementById("ovSwToonOutline");
+  if (rowOutline) rowOutline.style.display = showOutline ? "flex" : "none";
+  if (swOutline) swOutline.classList.toggle("on", !!state.toonOutline);
+
+  const btnOverlays = document.getElementById("btnOverlaysMenu");
+  if (btnOverlays) {
+    const hasActiveAid = isCloth
+      ? (!!state.cloth.showCrease || (showOutline && !!state.toonOutline))
+      : (!!state.showCom || !!state.showGroundContact);
+    btnOverlays.classList.toggle("has-dot", hasActiveAid);
+    btnOverlays.classList.toggle("soft-active", !overlaysMenuOpen && hasActiveAid);
+  }
+
+  // Contextual bottom-right pure-icon capsule (Mannequin: IK + LookAtCam; Cloth: Freeze)
+  const ctxGroup = document.getElementById("hudContextGroup");
+  if (ctxGroup) {
+    ctxGroup.style.display = (isMannequin || isCloth) ? "inline-flex" : "none";
+  }
+
+  const btnIk = document.getElementById("btnToggleIk");
+  if (btnIk) {
+    btnIk.style.display = isMannequin ? "" : "none";
+    btnIk.classList.toggle("active", !!state.ikMode);
+    btnIk.setAttribute("aria-pressed", state.ikMode ? "true" : "false");
+    btnIk.dataset.help = state.ikMode ? "关闭 IK" : "IK 拉拽";
+  }
+
+  const btnLookCam = document.getElementById("btnLookAtCam");
+  if (btnLookCam) {
+    btnLookCam.style.display = isMannequin ? "" : "none";
+  }
+
+  const btnClothFreeze = document.getElementById("btnToggleClothFreeze");
+  if (btnClothFreeze) {
+    btnClothFreeze.style.display = isCloth ? "" : "none";
+    btnClothFreeze.classList.toggle("active", !!state.cloth.frozen);
+    btnClothFreeze.setAttribute("aria-pressed", state.cloth.frozen ? "true" : "false");
+    const freezeHelp = state.cloth.frozen ? "继续模拟" : "冻结布料";
+    btnClothFreeze.dataset.help = freezeHelp;
+    btnClothFreeze.setAttribute("aria-label", freezeHelp);
+  }
+
+  const btnRef = document.getElementById("btnToggleRefMode");
+  if (btnRef) {
+    const refHelp = state.uiMode === "reference" ? "展开工坊" : "参考小窗";
+    btnRef.dataset.help = refHelp;
+    btnRef.setAttribute("aria-label", refHelp);
+  }
+
+  const btnDrawer = document.getElementById("btnToggleDrawer");
+  if (btnDrawer) {
+    const drawerHelp = state.drawerCollapsed ? "展开面板" : "收起面板";
+    btnDrawer.dataset.help = drawerHelp;
+    btnDrawer.setAttribute("aria-label", drawerHelp);
+  }
+
+  const extInfo = scene.getExternalInfo();
+  const showOrig = state.modelId === "external" && extInfo && extInfo.hasTextures;
+  const origBtn = document.getElementById("btnOriginalMat");
+  if (origBtn) origBtn.style.display = showOrig ? "" : "none";
+  document.querySelectorAll("#styleSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.style === state.renderStyle);
+  });
+
+  const btnOutline = document.getElementById("btnToonOutline");
+  if (btnOutline) {
+    btnOutline.style.display = showOutline ? "" : "none";
+    btnOutline.classList.toggle("is-off", !state.toonOutline);
+    btnOutline.setAttribute("aria-pressed", state.toonOutline ? "true" : "false");
+  }
+
+  const btnResetLight = document.getElementById("btnResetLight");
+  if (btnResetLight) {
+    btnResetLight.disabled = state.lightPresetId === LIGHT_PRESETS[0].id;
+  }
+
+  if (hudHelpOpen) renderHudHelpOverlay();
+}
+
+function renderJointHudBar() {
+  const bar = document.getElementById("hudJointBar");
+  const show = state.uiMode === "workshop" && state.modelId === "mannequin" && !!state.selectedJointId;
+  bar.style.display = show ? "inline-flex" : "none";
+  if (!show) return;
+  const def = JOINT_MAP[state.selectedJointId];
+  document.getElementById("hudJointName").textContent = def ? def.label.split(" / ")[0] : state.selectedJointId;
+}
+
+// ---- Pane 1: POSE (24 Presets + Body Map + Sliders + Saved) ----
+
+function renderPoseTabVisibility() {
+  const isMannequin = state.modelId === "mannequin";
+  const isDetailModel = state.modelId === "hand" || state.modelId === "foot";
+  const isClothModel = state.modelId === "cloth";
+  const extJoints = state.modelId === "external" ? scene.getExternalJoints() : [];
+  const showNonMannequinHint = !isMannequin && !isDetailModel && !isClothModel && extJoints.length === 0;
+  const showPoseBar = isMannequin || isDetailModel || isClothModel;
+
+  const sheetBar = document.getElementById("poseSheetBar");
+  if (sheetBar) sheetBar.style.display = showPoseBar ? "flex" : "none";
+
+  document.getElementById("poseNonMannequinHint").style.display = showNonMannequinHint ? "flex" : "none";
+  document.getElementById("poseMannequinSection").style.display = showPoseBar ? "flex" : "none";
+
+  const poseSubSeg = document.getElementById("poseSubSeg");
+  const poseActions = document.getElementById("poseMannequinActions");
+  const detailHead = document.getElementById("detailPoseHead");
+  const clothHead = document.getElementById("clothPoseHead");
+
+  if (isDetailModel) {
+    poseSubSeg.style.display = "none";
+    poseActions.style.display = "none";
+    detailHead.style.display = "flex";
+    if (clothHead) clothHead.style.display = "none";
+    document.getElementById("detailPoseTitle").textContent =
+      state.modelId === "hand"
+        ? `解剖手模 · ${HAND_PRESETS.length} 组手势`
+        : `解剖足模 · ${FOOT_PRESETS.length} 组脚型`;
+    document.querySelectorAll("#poseMannequinSection .sub-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === "poseSub-extremities");
+    });
+  } else if (isClothModel) {
+    poseSubSeg.style.display = "none";
+    poseActions.style.display = "none";
+    detailHead.style.display = "none";
+    if (clothHead) clothHead.style.display = "flex";
+    document.querySelectorAll("#poseMannequinSection .sub-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === "poseSub-cloth");
+    });
+  } else if (isMannequin) {
+    detailHead.style.display = "none";
+    if (clothHead) clothHead.style.display = "none";
+    poseSubSeg.style.display = "";
+    poseActions.style.display = "";
+    document.querySelectorAll("#poseMannequinSection .sub-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === "poseSub-" + state.poseSub);
+    });
+  }
+
+  renderExtremityControls();
+  renderClothControls();
+  renderExternalPoseControls();
+}
+
+function renderPoseScopeSeg() {
+  document.querySelectorAll("#poseScopeSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.scope === state.poseScope);
+  });
+}
+
+function renderPoseCategories() {
+  const wrap = document.getElementById("poseCatStrip");
+  wrap.innerHTML = "";
+  for (const c of POSE_CATEGORIES) {
+    const count = c.id === "all"
+      ? POSE_PRESETS.length
+      : POSE_PRESETS.filter((p) => p.cat === c.id).length;
+    const btn = document.createElement("button");
+    btn.className = "tab-btn" + (state.poseCat === c.id ? " active" : "");
+    btn.textContent = c.id === "all" ? `${c.name} ${count}` : c.name;
+    btn.addEventListener("click", () => {
+      state.poseCat = c.id;
+      renderPoseCategories();
+      renderPosePresets();
+      scheduleSaveState();
+    });
+    wrap.appendChild(btn);
+  }
+  renderPoseScopeSeg();
+}
+
+let renderedPoseCat = null;
+let renderedMorphPoseId = null;
+
+function syncPosePresetActive() {
+  document.querySelectorAll("#posePresetGrid .tile").forEach((b) => {
+    b.classList.toggle("active", b.dataset.poseId === state.activePoseId);
+  });
+}
+
+function formatMorphValue(ctrl, v) {
+  const n = Math.round(v);
+  if (ctrl.min < 0 && ctrl.max > 0) {
+    if (n > 0) return `+${n}`;
+    return String(n);
+  }
+  return `${n}%`;
+}
+
+function updatePoseMorphResetBtn() {
+  const btn = document.getElementById("btnResetPoseMorph");
+  if (!btn) return;
+  btn.disabled = arePoseControlsAtDefault(state.activePoseId, state.poseControls);
+}
+
+function applyActivePoseControls() {
+  const preset = POSE_PRESETS.find((p) => p.id === state.activePoseId);
+  if (!preset) return;
+  let nextPose = evaluatePoseWithControls(preset.pose, preset.id, state.poseControls);
+  if (state.poseMirrored) {
+    nextPose = mirrorPose(nextPose);
+  }
+  state.pose = nextPose;
+  scene.setPose(state.pose);
+  renderJointSliders();
+  updatePoseMorphResetBtn();
+}
+
+function renderPoseMorphControls() {
+  const tray = document.getElementById("poseMorphTray");
+  const titleEl = document.getElementById("poseMorphTitle");
+  const countEl = document.getElementById("poseMorphCount");
+  const grid = document.getElementById("poseMorphGrid");
+  const camBtn = document.getElementById("btnApplyPoseCam");
+  const resetBtn = document.getElementById("btnResetPoseMorph");
+  if (!tray || !grid) return;
+
+  const controls = getPoseControls(state.activePoseId);
+  const hasCtrls = Array.isArray(controls) && controls.length > 0;
+  const recCam = getPoseRecommendedCamera(state.activePoseId);
+
+  if (!hasCtrls && !recCam) {
+    tray.style.display = "none";
+    renderedMorphPoseId = null;
+    return;
+  }
+
+  const preset = POSE_PRESETS.find((p) => p.id === state.activePoseId);
+  tray.style.display = "flex";
+  tray.classList.toggle("cam-only", !hasCtrls);
+  tray.classList.toggle("collapsed", hasCtrls ? !!state.morphTrayCollapsed : false);
+  if (titleEl) {
+    const mirrorTag = state.poseMirrored ? " · 镜像" : "";
+    titleEl.textContent = preset
+      ? `${hasCtrls ? "微调" : "构图"} · ${preset.name}${mirrorTag}`
+      : "动作微调";
+  }
+  if (camBtn) {
+    camBtn.style.display = recCam ? "" : "none";
+    if (recCam) camBtn.title = `套用推荐构图：${recCam.hint || "最佳视角"}`;
+  }
+  if (resetBtn) {
+    resetBtn.style.display = hasCtrls ? "" : "none";
+  }
+
+  if (!hasCtrls) {
+    renderedMorphPoseId = null;
+    grid.innerHTML = "";
+    return;
+  }
+
+  if (countEl) countEl.textContent = String(controls.length);
+  grid.classList.toggle("cols-1", controls.length === 1);
+
+  state.poseControls = normalizePoseControlValues(state.activePoseId, state.poseControls);
+
+  if (renderedMorphPoseId === state.activePoseId && grid.children.length === controls.length) {
+    // Fast in-place value sync (preserves pointer capture & zero DOM churn)
+    for (const ctrl of controls) {
+      const inp = grid.querySelector(`input[data-ctrl-id="${ctrl.id}"]`);
+      const out = grid.querySelector(`span[data-ctrl-val="${ctrl.id}"]`);
+      const val = state.poseControls[ctrl.id];
+      if (inp && document.activeElement !== inp) inp.value = String(val);
+      if (out) out.textContent = formatMorphValue(ctrl, val);
+    }
+    updatePoseMorphResetBtn();
+    return;
+  }
+
+  renderedMorphPoseId = state.activePoseId;
+  grid.innerHTML = "";
+
+  for (const ctrl of controls) {
+    const defVal = ctrl.default ?? 0;
+    const curVal = state.poseControls[ctrl.id];
+    const row = document.createElement("div");
+    row.className = "param-row";
+    if (ctrl.minLabel || ctrl.maxLabel) {
+      row.title = `${ctrl.label}：${ctrl.minLabel || ctrl.min} ⇄ ${ctrl.maxLabel || ctrl.max}`;
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "param-meta";
+
+    const lb = document.createElement("span");
+    lb.textContent = ctrl.label;
+
+    const valSpan = document.createElement("span");
+    valSpan.className = "num resettable";
+    valSpan.dataset.ctrlVal = ctrl.id;
+    valSpan.title = "点击恢复默认";
+    valSpan.textContent = formatMorphValue(ctrl, curVal);
+
+    meta.appendChild(lb);
+    meta.appendChild(valSpan);
+
+    const rWrap = document.createElement("div");
+    rWrap.className = "range-wrap";
+
+    if (defVal > ctrl.min && defVal < ctrl.max) {
+      const tick = document.createElement("span");
+      tick.className = "range-zero-tick";
+      tick.style.left = `${((defVal - ctrl.min) / (ctrl.max - ctrl.min)) * 100}%`;
+      rWrap.appendChild(tick);
+    }
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.dataset.ctrlId = ctrl.id;
+    slider.min = String(ctrl.min);
+    slider.max = String(ctrl.max);
+    slider.step = String(ctrl.step ?? 1);
+    slider.value = String(curVal);
+
+    let started = false;
+    slider.addEventListener("pointerdown", () => {
+      started = false;
+    });
+    slider.addEventListener("input", () => {
+      if (!started) {
+        started = true;
+        pushPoseUndo();
+      }
+      const v = Number(slider.value);
+      state.poseControls[ctrl.id] = v;
+      valSpan.textContent = formatMorphValue(ctrl, v);
+      applyActivePoseControls();
+    });
+    slider.addEventListener("change", () => {
+      scheduleSaveState();
+    });
+
+    const resetOne = () => {
+      if (Math.abs(Number(slider.value) - defVal) < 1e-4) return;
+      pushPoseUndo();
+      state.poseControls[ctrl.id] = defVal;
+      slider.value = String(defVal);
+      valSpan.textContent = formatMorphValue(ctrl, defVal);
+      applyActivePoseControls();
+      scheduleSaveState();
+    };
+    slider.addEventListener("dblclick", resetOne);
+    valSpan.addEventListener("click", resetOne);
+
+    rWrap.appendChild(slider);
+    row.appendChild(meta);
+    row.appendChild(rWrap);
+    grid.appendChild(row);
+  }
+
+  updatePoseMorphResetBtn();
+}
+
+function renderPosePresets() {
+  const wrap = document.getElementById("posePresetGrid");
+  if (renderedPoseCat === state.poseCat && wrap.children.length > 0) {
+    syncPosePresetActive();
+    renderPoseMorphControls();
+    return;
+  }
+  renderedPoseCat = state.poseCat;
+  wrap.innerHTML = "";
+  const list = state.poseCat === "all"
+    ? POSE_PRESETS
+    : POSE_PRESETS.filter((p) => p.cat === state.poseCat);
+
+  for (const p of list) {
+    const btn = document.createElement("button");
+    const withMorph = hasPoseControls(p.id);
+    btn.className = "tile tile--pose"
+      + (withMorph ? " has-morph" : "")
+      + (state.activePoseId === p.id ? " active" : "");
+    btn.dataset.poseId = p.id;
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "pose-ico-wrap";
+    iconWrap.innerHTML = buildPoseIconSvg(p.pose, p.id);
+    const labelEl = document.createElement("span");
+    labelEl.className = "pose-label";
+    labelEl.textContent = p.name;
+    btn.appendChild(iconWrap);
+    btn.appendChild(labelEl);
+    btn.title = withMorph
+      ? `${p.name}（含 ${getPoseControls(p.id).length} 项联动微调）`
+      : p.name;
+    btn.addEventListener("click", () => {
+      pushPoseUndo();
+      const scope = state.poseScope || "full";
+      const targetExt = getPoseDefaultExtremities(p.id);
+      if (scope === "upper" || scope === "lower") {
+        state.activePoseId = "custom";
+        state.poseMirrored = false;
+        state.pose = mergePoseByScope(state.pose, p.pose, scope);
+        if (scope === "upper") {
+          state.extremities = normalizeExtremities({
+            ...state.extremities,
+            lHand: targetExt.lHand,
+            rHand: targetExt.rHand
+          });
+        } else {
+          state.extremities = normalizeExtremities({
+            ...state.extremities,
+            lFoot: targetExt.lFoot,
+            rFoot: targetExt.rFoot
+          });
+        }
+        showToast(`已混搭${scope === "upper" ? "上半身" : "下半身"}：${p.name}`, 1200);
+      } else {
+        state.activePoseId = p.id;
+        state.poseMirrored = false;
+        state.poseControls = getDefaultPoseControlValues(p.id);
+        state.pose = normalizePose(p.pose);
+        state.extremities = normalizeExtremities(targetExt);
+      }
+      scene.setPose(state.pose);
+      scene.setExtremities(state.extremities);
+      syncPosePresetActive();
+      renderPoseMorphControls();
+      renderExtremityControls();
+      renderCustomPoses();
+      renderJointSliders();
+      scheduleSaveState();
+    });
+    wrap.appendChild(btn);
+  }
+  renderPoseMorphControls();
+}
+
+function renderExtremityControls() {
+  const isDetailModel = state.modelId === "hand" || state.modelId === "foot";
+  const part = isDetailModel ? state.modelId : state.extPart;
+  const isHand = part === "hand";
+
+  const ctrlRow = document.getElementById("extCtrlRow");
+  if (ctrlRow) ctrlRow.style.display = isDetailModel ? "none" : "flex";
+
+  document.querySelectorAll("#extPartSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.part === state.extPart);
+  });
+  document.querySelectorAll("#extSideSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.side === state.extSide);
+  });
+  document.querySelectorAll("#detailPoseSideSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.side === state.detailSide);
+    b.textContent = b.dataset.side === "l" ? (isHand ? "左手" : "左脚") : (isHand ? "右手" : "右脚");
+  });
+
+  const cats = isHand ? HAND_CATEGORIES : FOOT_CATEGORIES;
+  const presets = isHand ? HAND_PRESETS : FOOT_PRESETS;
+  const activeCat = isHand ? state.extHandCat : state.extFootCat;
+
+  const catWrap = document.getElementById("extCatStrip");
+  if (catWrap) {
+    catWrap.innerHTML = "";
+    for (const c of cats) {
+      const count = c.id === "all" ? presets.length : presets.filter((p) => p.cat === c.id).length;
+      const btn = document.createElement("button");
+      btn.className = "tab-btn" + (activeCat === c.id ? " active" : "");
+      btn.textContent = c.id === "all" ? `${c.name} ${count}` : c.name;
+      btn.addEventListener("click", () => {
+        if (isHand) state.extHandCat = c.id;
+        else state.extFootCat = c.id;
+        const g = document.getElementById("extPresetGrid");
+        if (g) g.scrollTop = 0;
+        renderExtremityControls();
+      });
+      catWrap.appendChild(btn);
+    }
+  }
+
+  const gridWrap = document.getElementById("extPresetGrid");
+  if (!gridWrap) return;
+  gridWrap.innerHTML = "";
+
+  const list = activeCat === "all" ? presets : presets.filter((p) => p.cat === activeCat);
+  const sideMode = isDetailModel ? state.detailSide : state.extSide;
+  const suffix = isHand ? "Hand" : "Foot";
+
+  for (const p of list) {
+    const isActive = sideMode === "both"
+      ? (state.extremities["l" + suffix] === p.id && state.extremities["r" + suffix] === p.id)
+      : state.extremities[sideMode + suffix] === p.id;
+
+    const btn = document.createElement("button");
+    btn.className = "tile" + (isActive ? " active" : "");
+    btn.textContent = p.name;
+    btn.addEventListener("click", () => {
+      if (!isDetailModel) pushPoseUndo();
+      const targetSides = sideMode === "both" ? ["l", "r"] : [sideMode];
+      for (const s of targetSides) {
+        state.extremities[s + suffix] = p.id;
+        if (!isHand && !isDetailModel) {
+          const jointId = s + "Foot";
+          if (state.pose[jointId]) {
+            state.pose[jointId].rx = p.ankleRx || 0;
+            state.pose[jointId].rz = s === "l" ? (p.ankleRz || 0) : -(p.ankleRz || 0);
+          }
+        }
+      }
+      if (!isHand && !isDetailModel) {
+        state.activePoseId = "custom";
+        scene.setPose(state.pose);
+        renderPosePresets();
+      }
+      scene.setExtremities(state.extremities);
+      renderExtremityControls();
+      renderJointSliders();
+      scheduleSaveState();
+    });
+    gridWrap.appendChild(btn);
+  }
+}
+
+function renderBodyMapSelection() {
+  document.querySelectorAll("#bodyMapSvg .bm-node").forEach((node) => {
+    node.classList.toggle("active", node.dataset.joint === state.selectedJointId);
+  });
+}
+
+function createZeroableRangeRow({ label, value, min, max, step, isLinear, isUnitless, onStart, onChange, onCommit, onReset }) {
+  const row = document.createElement("div");
+  row.className = "param-row";
+
+  const meta = document.createElement("div");
+  meta.className = "param-meta";
+
+  const lb = document.createElement("span");
+  lb.textContent = label;
+
+  const valSpan = document.createElement("span");
+  valSpan.className = "num resettable";
+  valSpan.title = "点击归零";
+  const fmt = (v) => {
+    if (isLinear) return Number(v).toFixed(2);
+    if (isUnitless) {
+      const n = Math.round(v);
+      return n > 0 ? `+${n}` : String(n);
+    }
+    return `${Math.round(v)}°`;
+  };
+  valSpan.textContent = fmt(value);
+
+  meta.appendChild(lb);
+  meta.appendChild(valSpan);
+
+  const rWrap = document.createElement("div");
+  rWrap.className = "range-wrap";
+
+  if (min < 0 && max > 0) {
+    const tick = document.createElement("span");
+    tick.className = "range-zero-tick";
+    tick.style.left = `${((-min) / (max - min)) * 100}%`;
+    rWrap.appendChild(tick);
+  }
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = String(min);
+  slider.max = String(max);
+  slider.step = String(step);
+  slider.value = String(value);
+
+  let started = false;
+  slider.addEventListener("pointerdown", () => {
+    started = false;
+  });
+  slider.addEventListener("input", () => {
+    if (!started) {
+      started = true;
+      if (onStart) onStart();
+    }
+    const v = Number(slider.value);
+    valSpan.textContent = fmt(v);
+    if (onChange) onChange(v);
+  });
+  slider.addEventListener("change", () => {
+    if (onCommit) onCommit();
+  });
+
+  const doReset = () => {
+    if (Math.abs(Number(slider.value)) < 1e-4) return;
+    if (onStart) onStart();
+    slider.value = "0";
+    valSpan.textContent = fmt(0);
+    if (onReset) onReset();
+    if (onCommit) onCommit();
+  };
+  slider.addEventListener("dblclick", doReset);
+  valSpan.addEventListener("click", doReset);
+
+  rWrap.appendChild(slider);
+  row.appendChild(meta);
+  row.appendChild(rWrap);
+  return { row, slider, valSpan, fmt };
+}
+
+let activeSliderRefs = Object.create(null);
+
+function renderJointSliders() {
+  const container = document.getElementById("jointSliders");
+  const labelEl = document.getElementById("selectedJointLabel");
+  const resetBtn = document.getElementById("btnResetOneJoint");
+  container.innerHTML = "";
+  activeSliderRefs = Object.create(null);
+
+  const def = state.selectedJointId ? JOINT_MAP[state.selectedJointId] : null;
+  if (!def) {
+    labelEl.textContent = "点击左侧部位或 3D 肢体";
+    resetBtn.style.visibility = "hidden";
+    const hint = document.createElement("div");
+    hint.className = "micro-hint";
+    hint.style.marginTop = "12px";
+    hint.textContent = "点选任意关节后，可直接在 3D 画面拖拽旋转，或在此精调各轴角度。";
+    container.appendChild(hint);
+    return;
+  }
+
+  labelEl.textContent = def.label;
+  resetBtn.style.visibility = "visible";
+  const curVals = state.pose[def.id] || {};
+
+  for (const ax of def.axes) {
+    const isLinear = ax.key === "ty";
+    const isUnitless = ax.key === "shrug";
+    const built = createZeroableRangeRow({
+      label: ax.label,
+      value: Number(curVals[ax.key]) || 0,
+      min: ax.min,
+      max: ax.max,
+      step: ax.step,
+      isLinear,
+      isUnitless,
+      onStart: () => pushPoseUndo(),
+      onChange: (v) => {
+        const wasPreset = state.activePoseId !== "custom";
+        state.activePoseId = "custom";
+        state.poseMirrored = false;
+        state.pose[def.id][ax.key] = v;
+        scene.setJointAxis(def.id, ax.key, v);
+        if (wasPreset) {
+          document.querySelectorAll("#posePresetGrid .tile.active").forEach((b) => b.classList.remove("active"));
+          renderPoseMorphControls();
+        }
+      },
+      onReset: () => {
+        state.activePoseId = "custom";
+        state.poseMirrored = false;
+        state.pose[def.id][ax.key] = 0;
+        scene.setJointAxis(def.id, ax.key, 0);
+        document.querySelectorAll("#posePresetGrid .tile.active").forEach((b) => b.classList.remove("active"));
+        renderPoseMorphControls();
+      },
+      onCommit: () => scheduleSaveState()
+    });
+    activeSliderRefs[ax.key] = built;
+    container.appendChild(built.row);
+  }
+
+  // Quick preset switcher shortcut when wrist or ankle joint is selected
+  if (def.id === "lHand" || def.id === "rHand" || def.id === "lFoot" || def.id === "rFoot") {
+    const isHand = def.id.endsWith("Hand");
+    const side = def.id[0];
+    const presetObj = isHand
+      ? resolveHandPreset(state.extremities[def.id])
+      : resolveFootPreset(state.extremities[def.id]);
+    const jump = document.createElement("button");
+    jump.className = "joint-ext-jump";
+    jump.innerHTML = `<span>${isHand ? "手势" : "脚型"}：${presetObj.name}</span><span class="jump-arrow">${isHand ? HAND_PRESETS.length : FOOT_PRESETS.length} 组 ▸</span>`;
+    jump.addEventListener("click", () => {
+      state.extPart = isHand ? "hand" : "foot";
+      state.extSide = side;
+      setPoseSub("extremities", true);
+    });
+    container.appendChild(jump);
+  }
+}
+
+function syncJointSliderValues(jointId) {
+  const vals = state.pose[jointId];
+  if (!vals) return;
+  for (const [key, ref] of Object.entries(activeSliderRefs)) {
+    if (key in vals) {
+      ref.slider.value = String(vals[key]);
+      ref.valSpan.textContent = ref.fmt(vals[key]);
+    }
+  }
+}
+
+function resetSelectedJoint() {
+  if (!state.selectedJointId || !JOINT_MAP[state.selectedJointId]) return;
+  const def = JOINT_MAP[state.selectedJointId];
+  pushPoseUndo();
+  for (const ax of def.axes) {
+    state.pose[def.id][ax.key] = 0;
+    scene.setJointAxis(def.id, ax.key, 0);
+  }
+  state.activePoseId = "custom";
+  renderPosePresets();
+  renderJointSliders();
+  scheduleSaveState();
+  showToast(`已归零：${def.label.split(" / ")[0]}`, 1100);
+}
+
+function renderExternalPoseControls() {
+  const extSec = document.getElementById("poseExternalSection");
+  const extJoints = state.modelId === "external" ? scene.getExternalJoints() : [];
+  if (state.modelId !== "external" || extJoints.length === 0) {
+    extSec.style.display = "none";
+    return;
+  }
+  extSec.style.display = "flex";
+
+  if (!extJoints.some((j) => j.id === state.selectedExtJointId)) {
+    state.selectedExtJointId = extJoints[0].id;
+  }
+
+  const chipsWrap = document.getElementById("extJointChips");
+  chipsWrap.innerHTML = "";
+  for (const j of extJoints) {
+    const chip = document.createElement("button");
+    chip.className = "tile tile--sm" + (state.selectedExtJointId === j.id ? " active" : "");
+    chip.textContent = j.label;
+    chip.addEventListener("click", () => {
+      state.selectedExtJointId = j.id;
+      renderExternalPoseControls();
+    });
+    chipsWrap.appendChild(chip);
+  }
+
+  const cur = extJoints.find((j) => j.id === state.selectedExtJointId) || extJoints[0];
+  const slidersWrap = document.getElementById("extJointSliders");
+  slidersWrap.innerHTML = "";
+  for (const ax of [
+    { key: "rx", label: "X 轴" },
+    { key: "ry", label: "Y 轴" },
+    { key: "rz", label: "Z 轴" }
+  ]) {
+    const built = createZeroableRangeRow({
+      label: `${cur.label} · ${ax.label}`,
+      value: Math.round(cur.offsetDeg[ax.key] || 0),
+      min: -180,
+      max: 180,
+      step: 1,
+      isLinear: false,
+      onChange: (v) => scene.setExternalBoneAxis(cur.id, ax.key, v),
+      onReset: () => scene.setExternalBoneAxis(cur.id, ax.key, 0)
+    });
+    slidersWrap.appendChild(built.row);
+  }
+}
+
+function renderCustomPoses() {
+  const wrap = document.getElementById("customPoseList");
+  wrap.innerHTML = "";
+  if (!state.customPoses.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `<p class="empty-msg">摆好动作后点右上角「+ 保存当前」，下次可直接一键复用</p>`;
+    wrap.appendChild(empty);
+    return;
+  }
+
+  state.customPoses.forEach((slot, idx) => {
+    const row = document.createElement("div");
+    row.className = "saved-row";
+
+    const applyBtn = document.createElement("button");
+    applyBtn.className = "tile tile--pose" + (state.activePoseId === slot.id ? " active" : "");
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "pose-ico-wrap";
+    iconWrap.innerHTML = buildPoseIconSvg(slot.pose, null);
+    const labelEl = document.createElement("span");
+    labelEl.className = "pose-label";
+    labelEl.textContent = slot.name;
+    applyBtn.appendChild(iconWrap);
+    applyBtn.appendChild(labelEl);
+    applyBtn.title = slot.name;
+    applyBtn.addEventListener("click", () => {
+      pushPoseUndo();
+      state.activePoseId = slot.id;
+      state.pose = normalizePose(slot.pose);
+      state.extremities = normalizeExtremities(slot.ext || DEFAULT_EXTREMITIES);
+      scene.setPose(state.pose);
+      scene.setExtremities(state.extremities);
+      renderPosePresets();
+      renderExtremityControls();
+      renderCustomPoses();
+      renderJointSliders();
+      scheduleSaveState();
+      showToast(`已载入：${slot.name}`, 1100);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "del-btn";
+    delBtn.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
+    delBtn.title = "删除";
+    delBtn.setAttribute("aria-label", `删除 ${slot.name}`);
+    delBtn.addEventListener("click", async () => {
+      state.customPoses.splice(idx, 1);
+      await storeSetJson(CUSTOM_POSES_KEY, state.customPoses);
+      renderCustomPoses();
+      showToast("已删除收藏动作", 1100);
+    });
+
+    row.appendChild(applyBtn);
+    row.appendChild(delBtn);
+    wrap.appendChild(row);
+  });
+}
+
+// ---- Pane 2: INTERACTIVE LIGHT SPHERE + PRESETS + LENS ----
+
+const lightCanvas = document.getElementById("lightSphereCanvas");
+const lightCtx = lightCanvas.getContext("2d");
+let lightSphereLut = null;
+let lightSphereImg = null;
+let lightSphereRaf = 0;
+
+function ensureLightSphereLut() {
+  const w = lightCanvas.width;
+  const h = lightCanvas.height;
+  if (lightSphereLut && lightSphereLut.w === w && lightSphereLut.h === h) {
+    return lightSphereLut;
+  }
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const R = w * 0.42;
+  const pixels = [];
+  for (let py = 0; py < h; py++) {
+    const ny = (cy - py) / R;
+    const ny2 = ny * ny;
+    for (let px = 0; px < w; px++) {
+      const nx = (px - cx) / R;
+      const d2 = nx * nx + ny2;
+      if (d2 > 1.0) continue;
+      const nz = Math.sqrt(1.0 - d2);
+      const fresnel = Math.pow(1.0 - nz, 2.2);
+      const edge = Math.min(1, (1.0 - Math.sqrt(d2)) * R * 0.9);
+      pixels.push((py * w + px) * 4, nx, ny, nz, 0.35 + fresnel, Math.round(Math.max(0, edge) * 255));
+    }
+  }
+  lightSphereImg = lightCtx.createImageData(w, h);
+  lightSphereLut = { w, h, cx, cy, R, data: new Float32Array(pixels) };
+  return lightSphereLut;
+}
+
+function scheduleLightSphereRender() {
+  if (lightSphereRaf) return;
+  lightSphereRaf = requestAnimationFrame(() => {
+    lightSphereRaf = 0;
+    renderLightSphere();
+  });
+}
+
+function renderLightSphere() {
+  const lut = ensureLightSphereLut();
+  const { w, h, cx, cy, R, data: lutData } = lut;
+
+  const l = state.lighting;
+  const kAz = (l.keyAz * Math.PI) / 180;
+  const kEl = (l.keyEl * Math.PI) / 180;
+  const kx = Math.cos(kEl) * Math.sin(kAz);
+  const ky = Math.sin(kEl);
+  const kz = Math.cos(kEl) * Math.cos(kAz);
+
+  const rAz = (l.rimAz * Math.PI) / 180;
+  const rEl = (24 * Math.PI) / 180;
+  const rx = Math.cos(rEl) * Math.sin(rAz);
+  const ry = Math.sin(rEl);
+  const rz = Math.cos(rEl) * Math.cos(rAz);
+
+  // Hoist Blinn-Phong half-vector outside pixel loop
+  const hLen = Math.hypot(kx, ky, kz + 1.0) || 1;
+  const hx = kx / hLen;
+  const hy = ky / hLen;
+  const hz = (kz + 1.0) / hLen;
+  const specCoeff = l.keyInt * 0.14;
+
+  const keyScale = l.keyInt * 0.56;
+  const rimScale = l.rimInt * 0.48;
+  const ambBase = 0.16 + l.ambInt * 0.34;
+  const ambR = ambBase * 0.96;
+  const ambG = ambBase * 0.95;
+  const ambB = ambBase * 0.93;
+  const keyR = keyScale * 1.02;
+  const keyG = keyScale * 0.99;
+  const keyB = keyScale * 0.93;
+  const rimR = rimScale * 0.72;
+  const rimG = rimScale * 0.86;
+  const rimB = rimScale * 1.05;
+
+  const out = lightSphereImg.data;
+  for (let i = 0, len = lutData.length; i < len; i += 6) {
+    const idx = lutData[i];
+    const nx = lutData[i + 1];
+    const ny = lutData[i + 2];
+    const nz = lutData[i + 3];
+    const rimF = lutData[i + 4];
+    const alpha = lutData[i + 5];
+
+    const ndl = nx * kx + ny * ky + nz * kz;
+    const ndlPos = ndl > 0 ? ndl : 0;
+    const ndr = nx * rx + ny * ry + nz * rz;
+    const ndrRim = ndr > 0 ? ndr * rimF : 0;
+
+    let spec = 0;
+    const ndh = nx * hx + ny * hy + nz * hz;
+    if (ndh > 0.5) {
+      const s2 = ndh * ndh;
+      const s4 = s2 * s2;
+      const s8 = s4 * s4;
+      const s16 = s8 * s8;
+      spec = s16 * s4 * s2 * specCoeff;
+    }
+
+    const rVal = ambR + ndlPos * keyR + ndrRim * rimR + spec;
+    const gVal = ambG + ndlPos * keyG + ndrRim * rimG + spec;
+    const bVal = ambB + ndlPos * keyB + ndrRim * rimB + spec;
+
+    out[idx] = (rVal < 1 ? rVal : 1) * 242 + 0.5;
+    out[idx + 1] = (gVal < 1 ? gVal : 1) * 238 + 0.5;
+    out[idx + 2] = (bVal < 1 ? bVal : 1) * 232 + 0.5;
+    out[idx + 3] = alpha;
+  }
+  lightCtx.putImageData(lightSphereImg, 0, 0);
+
+  // Subtle theme-adaptive sphere rim + key light handle
+  const rootCs = getComputedStyle(document.documentElement);
+  const isLightTheme = document.body.classList.contains("theme-light");
+  const accentCol = (rootCs.getPropertyValue("--c-accent") || "#7299b8").trim() || "#7299b8";
+  const accentHiCol = (rootCs.getPropertyValue("--c-accent-hi") || "#8bb2d1").trim() || "#8bb2d1";
+
+  lightCtx.save();
+  lightCtx.strokeStyle = isLightTheme ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.16)";
+  lightCtx.lineWidth = 1;
+  lightCtx.beginPath();
+  lightCtx.arc(cx, cy, R, 0, Math.PI * 2);
+  lightCtx.stroke();
+
+  // Key light draggable handle position
+  const isBack = kz < 0;
+  let px, py;
+  if (!isBack) {
+    px = cx + kx * R * 0.92;
+    py = cy - ky * R * 0.92;
+  } else {
+    const norm2d = Math.hypot(kx, ky) || 1;
+    px = cx + (kx / norm2d) * R * 0.98;
+    py = cy - (ky / norm2d) * R * 0.98;
+  }
+
+  const sScale = w / 184;
+  lightCtx.beginPath();
+  lightCtx.arc(px, py, 14 * sScale, 0, Math.PI * 2);
+  lightCtx.fillStyle = isBack
+    ? (isLightTheme ? "rgba(82, 124, 158, 0.24)" : "rgba(139, 178, 209, 0.28)")
+    : (isLightTheme ? "rgba(215, 165, 90, 0.30)" : "rgba(255, 240, 206, 0.32)");
+  lightCtx.fill();
+
+  lightCtx.beginPath();
+  lightCtx.arc(px, py, 7.5 * sScale, 0, Math.PI * 2);
+  if (isBack) {
+    lightCtx.fillStyle = isLightTheme ? "#f8fafc" : "#222933";
+    lightCtx.fill();
+    lightCtx.strokeStyle = isLightTheme ? accentCol : accentHiCol;
+    lightCtx.lineWidth = 2.2 * sScale;
+    lightCtx.stroke();
+  } else {
+    lightCtx.fillStyle = "#fff8ea";
+    lightCtx.fill();
+    lightCtx.strokeStyle = accentCol;
+    lightCtx.lineWidth = 2.2 * sScale;
+    lightCtx.stroke();
+  }
+  lightCtx.restore();
+
+  const backTag = isBack ? " 逆" : "";
+  document.getElementById("lightAngleReadout").textContent =
+    `${Math.round(l.keyAz)}° / ${Math.round(l.keyEl)}°${backTag}`;
+}
+
+function updateLightFromSpherePointer(clientX, clientY) {
+  const wrap = document.getElementById("lightPadWrap");
+  const rect = wrap.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
+  const r = Math.hypot(nx, ny);
+
+  const clampedR = Math.min(1.05, r);
+  const angle2d = Math.atan2(ny, nx);
+  const polar = (clampedR / 0.80) * (Math.PI * 0.5);
+  const maxPolar = Math.PI * 0.86;
+  const p = Math.min(maxPolar, polar);
+
+  const sinP = Math.sin(p);
+  const lx = sinP * Math.cos(angle2d);
+  const ly = sinP * Math.sin(angle2d);
+  const lz = Math.cos(p);
+
+  const azDeg = Math.round((Math.atan2(lx, lz) * 180) / Math.PI);
+  const elDeg = Math.max(-30, Math.min(85, Math.round((Math.asin(Math.max(-1, Math.min(1, ly))) * 180) / Math.PI)));
+
+  const wasPreset = state.lightPresetId !== "custom";
+  state.lightPresetId = "custom";
+  state.lighting.keyAz = azDeg;
+  state.lighting.keyEl = elDeg;
+  scene.setLighting({ keyAz: azDeg, keyEl: elDeg });
+  scheduleLightSphereRender();
+  if (wasPreset) syncLightPresetActive();
+}
+
+(function bindLightSphereDrag() {
+  const pad = document.getElementById("lightPadWrap");
+  let dragging = false;
+  pad.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    pad.setPointerCapture(e.pointerId);
+    updateLightFromSpherePointer(e.clientX, e.clientY);
+  });
+  pad.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    updateLightFromSpherePointer(e.clientX, e.clientY);
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    scheduleSaveState();
+  };
+  pad.addEventListener("pointerup", end);
+  pad.addEventListener("pointercancel", end);
+})();
+
+function syncLightPresetActive() {
+  document.querySelectorAll("#lightPresetGrid .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.lp === state.lightPresetId);
+  });
+  const btnResetLight = document.getElementById("btnResetLight");
+  if (btnResetLight) {
+    btnResetLight.disabled = state.lightPresetId === LIGHT_PRESETS[0].id;
+  }
+}
+
+function renderLightPresets() {
+  const wrap = document.getElementById("lightPresetGrid");
+  wrap.innerHTML = "";
+
+  const items = [
+    ...LIGHT_PRESETS.map((lp) => ({
+      id: lp.id,
+      label: lp.name.replace("柔和", "").replace("戏剧", "").replace("轮廓", ""),
+      title: lp.name,
+      preset: lp
+    })),
+    {
+      id: "custom",
+      label: "自定义",
+      title: "拖动左侧光球或下方滑杆自由打光",
+      preset: null
+    }
+  ];
+
+  for (const item of items) {
+    const btn = document.createElement("button");
+    btn.className = "seg-btn" + (state.lightPresetId === item.id ? " active" : "");
+    btn.dataset.lp = item.id;
+
+    const dot = document.createElement("span");
+    dot.className = "lp-dot" + (item.id === "custom" ? " is-custom" : "");
+    dot.style.background = LIGHT_PRESET_DOT_GRAD[item.id] || LIGHT_PRESET_DOT_GRAD.rembrandt;
+
+    const tx = document.createElement("span");
+    tx.textContent = item.label;
+
+    btn.appendChild(dot);
+    btn.appendChild(tx);
+    btn.title = item.title;
+    btn.addEventListener("click", () => {
+      if (item.preset) {
+        state.lightPresetId = item.id;
+        state.lighting = {
+          keyAz: item.preset.keyAz,
+          keyEl: item.preset.keyEl,
+          keyInt: item.preset.keyInt,
+          rimAz: item.preset.rimAz,
+          rimInt: item.preset.rimInt,
+          ambInt: item.preset.ambInt
+        };
+        scene.setLighting(state.lighting);
+        syncLightPresetActive();
+        syncLightSliders();
+        renderLightSphere();
+        scheduleSaveState();
+      } else {
+        state.lightPresetId = "custom";
+        syncLightPresetActive();
+        scheduleSaveState();
+      }
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+const FOCAL_LOG_SPAN = Math.log(FOCAL_MAX_MM / FOCAL_MIN_MM);
+let focalAnimRaf = 0;
+
+function focalMmToSlider(mm) {
+  const clamped = Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(mm) || FOCAL_DEFAULT_MM));
+  return Math.round((Math.log(clamped / FOCAL_MIN_MM) / FOCAL_LOG_SPAN) * 1000);
+}
+
+function sliderToFocalMm(val) {
+  const t = Math.max(0, Math.min(1, Number(val) / 1000));
+  return Math.round(FOCAL_MIN_MM * Math.exp(t * FOCAL_LOG_SPAN));
+}
+
+function cancelFocalAnimation() {
+  if (focalAnimRaf) {
+    cancelAnimationFrame(focalAnimRaf);
+    focalAnimRaf = 0;
+  }
+}
+
+function syncFocalControl(sliderOverride) {
+  const mm = Math.round(scene.focalMm);
+  const hint = resolveFocalHint(mm);
+  const fovDeg = focalToFovDeg(mm);
+  const readout = document.getElementById("fovReadout");
+  if (readout) {
+    readout.textContent = `${mm}mm · ${hint}`;
+    readout.title = `等效 ${mm}mm · ${hint}（垂直视角 ${fovDeg.toFixed(1)}°），点击恢复 ${FOCAL_DEFAULT_MM}mm`;
+  }
+
+  const slFocal = document.getElementById("slFocal");
+  if (slFocal) {
+    const nextVal = String(
+      sliderOverride !== undefined ? Math.round(sliderOverride) : focalMmToSlider(mm)
+    );
+    if (slFocal.value !== nextVal) slFocal.value = nextVal;
+  }
+}
+
+function animateFocalTo(targetMm, duration = 260) {
+  cancelFocalAnimation();
+  const clampedTarget = Math.round(
+    Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(targetMm) || FOCAL_DEFAULT_MM))
+  );
+  const reduceMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const startSlider = focalMmToSlider(scene.focalMm);
+  const endSlider = focalMmToSlider(clampedTarget);
+
+  if (reduceMotion || Math.abs(endSlider - startSlider) < 2) {
+    scene.setFocalLength(clampedTarget, true);
+    syncFocalControl(endSlider);
+    scheduleSaveState();
+    return;
+  }
+
+  const startTime = performance.now();
+  const tick = (now) => {
+    const p = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - p, 4);
+    const curSlider = startSlider + (endSlider - startSlider) * eased;
+    const curMm = p >= 1 ? clampedTarget : sliderToFocalMm(curSlider);
+    if (curMm !== scene.focalMm) {
+      scene.setFocalLength(curMm, true);
+    }
+    syncFocalControl(curSlider);
+    if (p < 1) {
+      focalAnimRaf = requestAnimationFrame(tick);
+    } else {
+      focalAnimRaf = 0;
+      scheduleSaveState();
+    }
+  };
+  focalAnimRaf = requestAnimationFrame(tick);
+}
+
+function syncLightSliders() {
+  const l = state.lighting;
+  document.getElementById("slKeyInt").value = String(l.keyInt);
+  document.getElementById("valKeyInt").textContent = Number(l.keyInt).toFixed(2);
+  document.getElementById("slAmbInt").value = String(l.ambInt);
+  document.getElementById("valAmbInt").textContent = Number(l.ambInt).toFixed(2);
+  document.getElementById("slRimAz").value = String(l.rimAz);
+  document.getElementById("valRimAz").textContent = `${Math.round(l.rimAz)}°`;
+  document.getElementById("slRimInt").value = String(l.rimInt);
+  document.getElementById("valRimInt").textContent = Number(l.rimInt).toFixed(2);
+}
+
+// ---- Pane 3: MODEL & FULL HEAD-TO-BODY RATIO EXPANSION ----
+
+function renderModelGrid() {
+  const wrap = document.getElementById("modelGrid");
+  wrap.innerHTML = "";
+
+  for (const m of MODEL_DEFS) {
+    const btn = document.createElement("button");
+    btn.className = "tile" + (state.modelId === m.id ? " active" : "");
+    btn.textContent = m.short;
+    btn.title = m.name;
+    btn.addEventListener("click", () => {
+      state.modelId = m.id;
+      if (state.renderStyle === "original") state.renderStyle = "clay";
+      scene.setModel(m.id, true);
+      if (m.id === "mannequin") {
+        scene.setPose(state.pose);
+        scene.setExtremities(state.extremities);
+        scene.setSelectedJoint(state.selectedJointId);
+      } else {
+        state.selectedJointId = null;
+        if (m.id === "hand" || m.id === "foot") {
+          scene.setDetailSide(state.detailSide, false);
+          scene.setExtremities(state.extremities);
+        } else if (m.id === "cloth") {
+          scene.setClothState(state.cloth, { warmUp: true });
+        }
+      }
+      syncAllUI();
+      pushHostStatus();
+      scheduleSaveState();
+    });
+    wrap.appendChild(btn);
+  }
+
+  const extInfo = scene.getExternalInfo();
+  if (extInfo) {
+    const extBtn = document.createElement("button");
+    extBtn.className = "tile" + (state.modelId === "external" ? " active" : "");
+    extBtn.textContent = "外部";
+    extBtn.title = `切换外部模型：${extInfo.fileName}`;
+    extBtn.addEventListener("click", () => {
+      state.modelId = "external";
+      state.selectedJointId = null;
+      scene.setModel("external", true);
+      syncAllUI();
+      pushHostStatus();
+    });
+    wrap.appendChild(extBtn);
+  }
+
+  const importBtn = document.createElement("button");
+  importBtn.className = "tile tile--dashed" + (extInfo ? "" : " tile--span2");
+  importBtn.textContent = extInfo ? "+ 导入" : "+ 导入模型";
+  importBtn.title = "导入本地 .glb / .vrm / .obj 模型";
+  importBtn.addEventListener("click", triggerExternalImport);
+  wrap.appendChild(importBtn);
+
+  const extBar = document.getElementById("externalModelInfo");
+  if (extInfo) {
+    extBar.style.display = "";
+    extBar.textContent = `已载入：${extInfo.fileName}（${extInfo.meshCount} 网格 · ${extInfo.jointCount} 骨骼）`;
+  } else {
+    extBar.style.display = "none";
+  }
+}
+
+/** Falls back to the smooth style when the current style does not suit `ratio`. */
+function fitStyleToRatio(ratio) {
+  if (isStyleAllowedForRatio(state.surfaceStyle, ratio)) return false;
+  const prev = MODEL_STYLES.find((s) => s.id === state.surfaceStyle);
+  state.surfaceStyle = "smooth";
+  scene.setMannequinConfig({ surfaceStyle: "smooth" }, false);
+  showToast(`${prev ? prev.name : "该风格"}不适合这个头身比，已切回光滑素体`);
+  return true;
+}
+
+function renderMannequinConfig() {
+  const sec = document.getElementById("mannequinConfigSection");
+  const propRow = document.getElementById("proportionRow");
+  const detailSideRow = document.getElementById("detailSideRow");
+  const primCard = document.getElementById("primitiveHintCard");
+  const primHint = PRIMITIVE_HINTS[state.modelId];
+
+  if (primCard) {
+    primCard.style.display = primHint ? "flex" : "none";
+    if (primHint) {
+      const tEl = document.getElementById("primitiveHintTitle");
+      const dEl = document.getElementById("primitiveHintDesc");
+      if (tEl) tEl.textContent = primHint.title;
+      if (dEl) dEl.textContent = primHint.desc;
+    }
+  }
+
+  const isDetailModel = state.modelId === "hand" || state.modelId === "foot";
+  const isMannequin = state.modelId === "mannequin";
+  const show = isMannequin || state.modelId === "head" || isDetailModel;
+  sec.style.display = show ? "flex" : "none";
+  if (!show) return;
+
+  propRow.style.display = isMannequin ? "flex" : "none";
+  if (detailSideRow) {
+    detailSideRow.style.display = isDetailModel ? "flex" : "none";
+    if (isDetailModel) {
+      const isHand = state.modelId === "hand";
+      document.getElementById("detailSideLabel").textContent = isHand ? "左右" : "左右";
+      document.querySelectorAll("#detailSideGrid .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.side === state.detailSide);
+        b.textContent = b.dataset.side === "l" ? (isHand ? "左手" : "左脚") : (isHand ? "右手" : "右脚");
+      });
+    }
+  }
+
+  const pDef = resolveProportion(state.headRatio);
+  document.getElementById("proportionReadout").textContent = `${state.headRatio.toFixed(1)} 头 · ${pDef.desc}`;
+  document.getElementById("slHeadRatio").value = String(Math.max(2.8, Math.min(8.0, state.headRatio)));
+
+  // All 8 expanded head-to-body ratio presets (2.8 to 8.0)
+  const pWrap = document.getElementById("proportionGrid");
+  pWrap.innerHTML = "";
+  for (const p of PROPORTION_PRESETS) {
+    const btn = document.createElement("button");
+    const isActive = Math.abs(state.headRatio - p.ratio) < 0.05;
+    btn.className = "tile tile--sm" + (isActive ? " active" : "");
+    btn.textContent = p.ratio.toFixed(1);
+    btn.title = `${p.name} · ${p.desc}`;
+    btn.addEventListener("click", () => {
+      state.headRatio = p.ratio;
+      scene.setMannequinConfig({ headRatio: p.ratio }, true);
+      fitStyleToRatio(p.ratio);
+      scene.setPose(state.pose);
+      scene.setSelectedJoint(state.selectedJointId);
+      renderMannequinConfig();
+      pushHostStatus();
+      scheduleSaveState();
+    });
+    pWrap.appendChild(btn);
+  }
+
+  const bWrap = document.getElementById("bodyTypeGrid");
+  bWrap.innerHTML = "";
+  for (const b of BODY_TYPE_PRESETS) {
+    const btn = document.createElement("button");
+    btn.className = "seg-btn" + (state.bodyType === b.id ? " active" : "");
+    btn.textContent = b.name;
+    btn.addEventListener("click", () => {
+      state.bodyType = b.id;
+      scene.setMannequinConfig({ bodyType: b.id }, false);
+      scene.setPose(state.pose);
+      scene.setSelectedJoint(state.selectedJointId);
+      renderMannequinConfig();
+      scheduleSaveState();
+    });
+    bWrap.appendChild(btn);
+  }
+
+  const sLabel = document.getElementById("surfaceStyleLabel");
+  if (sLabel) sLabel.textContent = isMannequin ? "结构" : "表面";
+
+  const sWrap = document.getElementById("surfaceStyleGrid");
+  sWrap.innerHTML = "";
+  if (isMannequin) {
+    for (const s of MODEL_STYLES) {
+      const btn = document.createElement("button");
+      const allowed = isStyleAllowedForRatio(s.id, state.headRatio);
+      btn.className = "seg-btn" + (state.surfaceStyle === s.id ? " active" : "") + (allowed ? "" : " is-disabled");
+      btn.textContent = s.short;
+      btn.title = allowed ? `${s.name} · ${s.desc}` : `${s.name} · 仅适合 ${s.minRatio} 头身以上`;
+      btn.setAttribute("aria-disabled", allowed ? "false" : "true");
+      btn.addEventListener("click", () => {
+        if (!allowed) {
+          showToast(`${s.name}仅适合 ${s.minRatio} 头身以上`);
+          return;
+        }
+        state.surfaceStyle = s.id;
+        scene.setMannequinConfig({ surfaceStyle: s.id }, false);
+        scene.setPose(state.pose);
+        scene.setSelectedJoint(state.selectedJointId);
+        renderMannequinConfig();
+        scheduleSaveState();
+      });
+      sWrap.appendChild(btn);
+    }
+  } else {
+    // Standalone head / hand / foot models genuinely switch between smooth & planar shading geometry
+    const isFlat = resolveStyle(state.surfaceStyle).flat;
+    const detailStyles = [
+      { id: "smooth", label: "光滑素体", active: !isFlat },
+      { id: "planar", label: "解剖块面", active: isFlat }
+    ];
+    for (const ds of detailStyles) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn" + (ds.active ? " active" : "");
+      btn.textContent = ds.label;
+      btn.addEventListener("click", () => {
+        state.surfaceStyle = ds.id;
+        scene.setMannequinConfig({ surfaceStyle: ds.id }, false);
+        renderMannequinConfig();
+        scheduleSaveState();
+      });
+      sWrap.appendChild(btn);
+    }
+  }
+}
+
+let renderedClothInnerKind = null;
+
+function applyClothUpdate(partial, opts = {}) {
+  state.cloth = scene.setClothState(partial, opts);
+  renderClothConfig();
+  renderClothControls();
+  updateHudButtons();
+  if (opts.save !== false) {
+    scheduleSaveState(opts.saveDelay || 320);
+  }
+}
+
+function setClothSubTab(subId, save = true) {
+  if (!["presets", "obstacles", "wind"].includes(subId)) return;
+  state.clothSub = subId;
+  renderClothControls();
+  if (save) scheduleSaveState();
+}
+
+function renderClothConfig() {
+  const sec = document.getElementById("clothConfigSection");
+  if (!sec) return;
+  const show = state.modelId === "cloth";
+  sec.style.display = show ? "flex" : "none";
+  if (!show) return;
+
+  const fWrap = document.getElementById("clothFabricGrid");
+  if (fWrap && fWrap.querySelectorAll(".seg-btn").length === 0) {
+    for (const f of CLOTH_FABRICS) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.fabric = f.id;
+      btn.textContent = f.name;
+      btn.addEventListener("click", () => {
+        applyClothUpdate({ fabric: f.id });
+      });
+      fWrap.appendChild(btn);
+    }
+  }
+  if (fWrap) {
+    fWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.fabric === state.cloth.fabric);
+    });
+  }
+
+  const sWrap = document.getElementById("clothStyleGrid");
+  if (sWrap && sWrap.querySelectorAll(".seg-btn").length === 0) {
+    for (const st of CLOTH_STYLES) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.clothStyle = st.id;
+      btn.textContent = st.name;
+      btn.title = st.desc || st.name;
+      btn.addEventListener("click", () => {
+        applyClothUpdate({ style: st.id });
+      });
+      sWrap.appendChild(btn);
+    }
+  }
+  if (sWrap) {
+    sWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.clothStyle === state.cloth.style);
+    });
+  }
+
+  const pWrap = document.getElementById("clothPatternGrid");
+  if (pWrap && pWrap.querySelectorAll(".seg-btn").length === 0) {
+    for (const p of CLOTH_PATTERNS) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.pattern = p.id;
+      btn.textContent = p.name;
+      btn.addEventListener("click", () => {
+        applyClothUpdate({ pattern: p.id });
+      });
+      pWrap.appendChild(btn);
+    }
+  }
+  if (pWrap) {
+    pWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.pattern === state.cloth.pattern);
+    });
+  }
+
+  const vWrap = document.getElementById("clothPropVisGrid");
+  if (vWrap && vWrap.querySelectorAll(".seg-btn").length === 0) {
+    for (const v of CLOTH_PROP_VIS) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.propVis = v.id;
+      btn.textContent = v.name;
+      btn.title = v.id === "solid"
+        ? "实体显示内部与地面遮蔽物"
+        : (v.id === "ghost" ? "半透明显示遮蔽物，透视看清顶起关系" : "隐藏遮蔽物（仍保持物理顶起与拖地碰撞）");
+      btn.addEventListener("click", () => {
+        applyClothUpdate({ propVis: v.id });
+      });
+      vWrap.appendChild(btn);
+    }
+  }
+  if (vWrap) {
+    vWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.propVis === state.cloth.propVis);
+    });
+  }
+}
+
+function renderClothControls() {
+  if (state.modelId !== "cloth") return;
+  const def = getClothPresetDef(state.cloth.preset);
+  const sub = state.clothSub || "presets";
+
+  document.querySelectorAll("#clothSubSeg .tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.clothSub === sub);
+  });
+  document.querySelectorAll("#poseSub-cloth > .cloth-sub-pane").forEach((p) => {
+    p.classList.toggle("active", p.id === "clothSub-" + sub);
+  });
+
+  // Sub-tab 1: 8 prototypes + 2 context shape sliders
+  const pGrid = document.getElementById("clothPresetGrid");
+  if (pGrid && pGrid.querySelectorAll(".tile").length === 0) {
+    for (const p of CLOTH_PRESETS) {
+      const btn = document.createElement("button");
+      btn.className = "tile";
+      btn.dataset.clothPreset = p.id;
+      btn.textContent = p.short;
+      btn.title = `${p.name}（${p.desc}）`;
+      btn.addEventListener("click", () => {
+        const nextDef = getClothPresetDef(p.id);
+        applyClothUpdate(
+          {
+            preset: nextDef.id,
+            p1: nextDef.p1.default,
+            p2: nextDef.p2.default,
+            innerObstacle: nextDef.defaultInner,
+            innerParam: nextDef.defaultInnerParam,
+            floorMode: nextDef.defaultFloor,
+            floorHeight: nextDef.defaultFloorHeight,
+            slack: nextDef.defaultSlack,
+            wind: nextDef.defaultWind,
+            windAz: nextDef.defaultWindAz,
+            gravity: nextDef.defaultGravity,
+            frozen: false
+          },
+          { warmUp: true, resetCam: true }
+        );
+        setActiveCameraViewChip("threeQuarter");
+      });
+      pGrid.appendChild(btn);
+    }
+  }
+  if (pGrid) {
+    pGrid.querySelectorAll(".tile").forEach((b) => {
+      b.classList.toggle("active", b.dataset.clothPreset === state.cloth.preset);
+    });
+  }
+
+  const lblP1 = document.getElementById("lblClothP1");
+  const valP1 = document.getElementById("valClothP1");
+  const slP1 = document.getElementById("slClothP1");
+  if (lblP1) lblP1.textContent = def.p1.label;
+  if (slP1) {
+    slP1.min = String(def.p1.min);
+    slP1.max = String(def.p1.max);
+    slP1.step = String(def.p1.step || 1);
+    slP1.value = String(state.cloth.p1);
+  }
+  if (valP1) valP1.textContent = `${Math.round(state.cloth.p1)}${def.p1.unit}`;
+
+  const lblP2 = document.getElementById("lblClothP2");
+  const valP2 = document.getElementById("valClothP2");
+  const slP2 = document.getElementById("slClothP2");
+  if (lblP2) lblP2.textContent = def.p2.label;
+  if (slP2) {
+    slP2.min = String(def.p2.min);
+    slP2.max = String(def.p2.max);
+    slP2.step = String(def.p2.step || 1);
+    slP2.value = String(state.cloth.p2);
+  }
+  if (valP2) valP2.textContent = `${Math.round(state.cloth.p2)}${def.p2.unit}`;
+
+  // Sub-tab 2: Inner Obstacles & Floor/Step Pooling
+  const innerWrap = document.getElementById("clothInnerGrid");
+  const innerOpts = getClothInnerOptions(def.id);
+  if (innerWrap && renderedClothInnerKind !== def.kind) {
+    renderedClothInnerKind = def.kind;
+    innerWrap.querySelectorAll(".seg-btn").forEach((b) => b.remove());
+    for (const opt of innerOpts) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.inner = opt.id;
+      btn.textContent = opt.name;
+      btn.addEventListener("click", () => {
+        const nextDef = getClothInnerDef(state.cloth.preset, opt.id);
+        const clampedParam = Math.max(nextDef.paramMin, Math.min(nextDef.paramMax, state.cloth.innerParam));
+        const nextParam = opt.id === "stride" && state.cloth.innerObstacle !== "stride" ? 38 : clampedParam;
+        applyClothUpdate({ innerObstacle: opt.id, innerParam: nextParam });
+      });
+      innerWrap.appendChild(btn);
+    }
+  }
+  if (innerWrap) {
+    innerWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.inner === state.cloth.innerObstacle);
+    });
+  }
+
+  const floorWrap = document.getElementById("clothFloorGrid");
+  if (floorWrap && floorWrap.querySelectorAll(".seg-btn").length === 0) {
+    for (const fm of CLOTH_FLOOR_MODES) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.floor = fm.id;
+      btn.textContent = fm.name;
+      btn.addEventListener("click", () => {
+        applyClothUpdate({ floorMode: fm.id });
+      });
+      floorWrap.appendChild(btn);
+    }
+  }
+  if (floorWrap) {
+    floorWrap.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.floor === state.cloth.floorMode);
+    });
+  }
+
+  const innerDef = getClothInnerDef(def.id, state.cloth.innerObstacle);
+  const rowInner = document.getElementById("rowClothInnerParam");
+  const lblInner = document.getElementById("lblClothInnerParam");
+  const valInner = document.getElementById("valClothInnerParam");
+  const slInner = document.getElementById("slClothInnerParam");
+  if (rowInner) rowInner.classList.toggle("is-disabled", !!innerDef.disabled);
+  if (lblInner) lblInner.textContent = innerDef.paramLabel;
+  if (slInner) {
+    slInner.min = String(innerDef.paramMin);
+    slInner.max = String(innerDef.paramMax);
+    slInner.value = String(state.cloth.innerParam);
+  }
+  if (valInner) {
+    valInner.textContent = innerDef.disabled ? "—" : `${Math.round(state.cloth.innerParam)}${innerDef.paramUnit}`;
+  }
+
+  const rowFloorH = document.getElementById("rowClothFloorHeight");
+  const slFloorH = document.getElementById("slClothFloorHeight");
+  const valFloorH = document.getElementById("valClothFloorHeight");
+  const floorDisabled = state.cloth.floorMode === "none";
+  if (rowFloorH) rowFloorH.classList.toggle("is-disabled", floorDisabled);
+  if (slFloorH) slFloorH.value = String(state.cloth.floorHeight);
+  if (valFloorH) valFloorH.textContent = floorDisabled ? "—" : `${Math.round(state.cloth.floorHeight)}%`;
+
+  // Sub-tab 3: Wind, Slack & Gravity
+  const slWind = document.getElementById("slClothWind");
+  const valWind = document.getElementById("valClothWind");
+  if (slWind) slWind.value = String(state.cloth.wind);
+  if (valWind) valWind.textContent = `${Math.round(state.cloth.wind)}%`;
+
+  const slWindAz = document.getElementById("slClothWindAz");
+  const valWindAz = document.getElementById("valClothWindAz");
+  if (slWindAz) slWindAz.value = String(state.cloth.windAz);
+  if (valWindAz) valWindAz.textContent = `${Math.round(state.cloth.windAz)}°`;
+
+  const slSlack = document.getElementById("slClothSlack");
+  const valSlack = document.getElementById("valClothSlack");
+  if (slSlack) slSlack.value = String(state.cloth.slack);
+  if (valSlack) valSlack.textContent = `${Math.round(state.cloth.slack)}%`;
+
+  const slGrav = document.getElementById("slClothGravity");
+  const valGrav = document.getElementById("valClothGravity");
+  if (slGrav) slGrav.value = String(state.cloth.gravity);
+  if (valGrav) valGrav.textContent = `${Math.round(state.cloth.gravity)}%`;
+}
+
+// ---- Pane 4: Stamp & Export Settings + Document Status ----
+
+function resolvePrimaryStampLabel() {
+  if (state.stamp.outputMode === "download") {
+    return "下载透明 PNG";
+  }
+  if (!docStatus || !docStatus.ok) {
+    return "下载透明 PNG";
+  }
+  if (docStatus.stampImageSupported === false && !docStatus.canPixelWrite) {
+    return "保存透明 PNG";
+  }
+  return "导出到画布";
+}
+
+function isLegacyStampFallback() {
+  return (
+    state.stamp.outputMode !== "download" &&
+    !!(docStatus && docStatus.ok && docStatus.stampImageSupported === false && !docStatus.canPixelWrite)
+  );
+}
+
+function syncStampFieldVisibility() {
+  const showLayerOpts = state.stamp.outputMode !== "download" && !isLegacyStampFallback();
+  const exportOpts = document.getElementById("stampExportOptions");
+  if (exportOpts) exportOpts.style.display = showLayerOpts ? "flex" : "none";
+  const rowAuto = document.getElementById("rowAutoTransform");
+  if (rowAuto) rowAuto.style.display = showLayerOpts ? "flex" : "none";
+  const switchesWrap = document.getElementById("stampSwitches");
+  if (switchesWrap) switchesWrap.classList.toggle("stamp-switches--single", !showLayerOpts);
+}
+
+function updateStampStatusUI() {
+  const sizeText = document.getElementById("docSizeText");
+  const modeHint = document.getElementById("docModeHint");
+  const primaryLabel = document.getElementById("primaryStampLabel");
+  const isDownload = state.stamp.outputMode === "download";
+
+  syncStampFieldVisibility();
+
+  if (!docStatus || !docStatus.ok) {
+    sizeText.classList.remove("warn");
+    sizeText.textContent = "独立预览";
+    sizeText.title = "未检测到 ReveriePaint 宿主画布";
+    modeHint.classList.remove("warn", "warn-box");
+    modeHint.textContent = isDownload
+      ? "离屏渲染透明背景 PNG 并下载到本地"
+      : "未连接画布，点击下方按钮将下载透明 PNG";
+    if (!isBusy) primaryLabel.textContent = resolvePrimaryStampLabel();
+    return;
+  }
+
+  const mp = (docStatus.pixels / 1_000_000).toFixed(2);
+  sizeText.textContent = `${docStatus.width}×${docStatus.height}`;
+  sizeText.title = `${docStatus.width} × ${docStatus.height} px (${mp}M px)`;
+
+  if (isDownload) {
+    sizeText.classList.remove("warn");
+    modeHint.classList.remove("warn", "warn-box");
+    modeHint.textContent = "渲染透明背景图片并保存";
+  } else if (docStatus.stampImageSupported === true) {
+    sizeText.classList.remove("warn");
+    modeHint.classList.remove("warn", "warn-box");
+    modeHint.textContent = docStatus.canPixelWrite
+      ? "直接创建新参考图层"
+      : `大画布直写已就绪 (${mp}M px · 单张 ≤2048px)`;
+  } else if (docStatus.stampImageSupported === false && !docStatus.canPixelWrite) {
+    sizeText.classList.add("warn");
+    modeHint.classList.add("warn", "warn-box");
+    modeHint.textContent = `画布超 4M 像素 (${mp}M)，旧版宿主不支持直写图层，将保存为透明 PNG`;
+  } else if (docStatus.stampImageSupported === false) {
+    sizeText.classList.remove("warn");
+    modeHint.classList.remove("warn", "warn-box");
+    modeHint.textContent = "兼容模式 (pixels.write)，支持透明直写新图层";
+  } else {
+    sizeText.classList.remove("warn");
+    modeHint.classList.remove("warn", "warn-box");
+    modeHint.textContent = "支持透明直写新图层并自动切换原生变换工具";
+  }
+
+  if (!isBusy) {
+    primaryLabel.textContent = resolvePrimaryStampLabel();
+  }
+}
+
+function renderStampControls() {
+  document.querySelectorAll("#stampModeSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mode === state.stamp.outputMode);
+  });
+
+  syncStampFieldVisibility();
+
+  document.getElementById("inputLayerName").value = state.stamp.layerName;
+  document.getElementById("slStampOpacity").value = String(state.stamp.opacity);
+  document.getElementById("valStampOpacity").textContent = `${state.stamp.opacity}%`;
+
+  const dotsWrap = document.getElementById("colorLabelDots");
+  dotsWrap.innerHTML = "";
+  for (const c of LAYER_COLORS) {
+    const dot = document.createElement("button");
+    dot.className = "color-dot" + (c.hex ? "" : " is-none") + (state.stamp.colorLabel === c.id ? " active" : "");
+    if (c.hex) {
+      dot.style.background = c.hex;
+    } else {
+      dot.textContent = "无";
+    }
+    dot.title = c.label;
+    dot.addEventListener("click", () => {
+      state.stamp.colorLabel = c.id;
+      renderStampControls();
+      scheduleSaveState();
+    });
+    dotsWrap.appendChild(dot);
+  }
+
+  document.querySelectorAll("#resGrid .seg-btn").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.res) === state.stamp.res);
+  });
+
+  document.getElementById("toggleAutoTransform").classList.toggle("on", !!state.stamp.autoTransform);
+  document.getElementById("toggleIncludeGrid").classList.toggle("on", !!state.stamp.includeGrid);
+  updateStampStatusUI();
+}
+
+async function refreshDocStatus(forceProbe = false) {
+  docStatus = await queryDocumentStatus({ forceProbe });
+  updateStampStatusUI();
+}
+
+function syncAllUI() {
+  syncHostThemeClass();
+  updateHudButtons();
+  renderJointHudBar();
+  renderPoseTabVisibility();
+  renderPoseCategories();
+  renderPosePresets();
+  renderBodyMapSelection();
+  renderJointSliders();
+  renderCustomPoses();
+  renderLightPresets();
+  syncFocalControl();
+  syncLightSliders();
+  renderLightSphere();
+  renderModelGrid();
+  renderMannequinConfig();
+  renderClothConfig();
+  renderStampControls();
+  updateUndoButton();
+}
+
+// ---- Wire Global & Static Listeners ----
+
+// Render style switcher (Top-Left HUD)
+document.querySelectorAll("#styleSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.renderStyle = btn.dataset.style;
+    scene.setRenderStyle(state.renderStyle);
+    updateHudButtons();
+    scheduleSaveState();
+  });
+});
+
+function toggleToonOutline() {
+  state.toonOutline = !state.toonOutline;
+  scene.setToonOutline(state.toonOutline);
+  updateHudButtons();
+  scheduleSaveState();
+}
+
+const btnToonOutlineEl = document.getElementById("btnToonOutline");
+if (btnToonOutlineEl) btnToonOutlineEl.addEventListener("click", toggleToonOutline);
+
+const btnResetLightEl = document.getElementById("btnResetLight");
+if (btnResetLightEl) {
+  btnResetLightEl.addEventListener("click", () => {
+    const def = LIGHT_PRESETS[0];
+    state.lightPresetId = def.id;
+    state.lighting = {
+      keyAz: def.keyAz,
+      keyEl: def.keyEl,
+      keyInt: def.keyInt,
+      rimAz: def.rimAz,
+      rimInt: def.rimInt,
+      ambInt: def.ambInt
+    };
+    scene.setLighting(state.lighting);
+    syncLightPresetActive();
+    syncLightSliders();
+    renderLightSphere();
+    updateHudButtons();
+    scheduleSaveState();
+    showToast("已恢复伦勃朗默认布光", 1000);
+  });
+}
+
+// Top-right HUD capsule, Overlays popover & "?" Help Guide
+const btnOverlaysMenuEl = document.getElementById("btnOverlaysMenu");
+if (btnOverlaysMenuEl) {
+  btnOverlaysMenuEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOverlaysMenuOpen(!overlaysMenuOpen);
+  });
+}
+
+const btnHudHelpEl = document.getElementById("btnHudHelp");
+if (btnHudHelpEl) {
+  btnHudHelpEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setHudHelpOpen(!hudHelpOpen);
+  });
+}
+
+const btnCloseHudHelpEl = document.getElementById("btnCloseHudHelp");
+if (btnCloseHudHelpEl) {
+  btnCloseHudHelpEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setHudHelpOpen(false);
+  });
+}
+
+const hudHelpOverlayEl = document.getElementById("hudHelpOverlay");
+if (hudHelpOverlayEl) {
+  hudHelpOverlayEl.addEventListener("click", (e) => {
+    if (e.target === hudHelpOverlayEl) {
+      setHudHelpOpen(false);
+    }
+  });
+}
+
+document.addEventListener("pointerdown", (e) => {
+  if (overlaysMenuOpen) {
+    const pop = document.getElementById("hudOverlaysPopover");
+    const btn = document.getElementById("btnOverlaysMenu");
+    if (pop && !pop.contains(e.target) && btn && !btn.contains(e.target)) {
+      setOverlaysMenuOpen(false);
+    }
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (hudHelpOpen) setHudHelpOpen(false);
+    if (overlaysMenuOpen) setOverlaysMenuOpen(false);
+  }
+});
+
+document.getElementById("btnLockView").addEventListener("click", () => {
+  state.viewLocked = !state.viewLocked;
+  scene.setViewLocked(state.viewLocked);
+  updateHudButtons();
+  showToast(state.viewLocked ? "视角已锁定" : "视角已解锁", 1100);
+  scheduleSaveState();
+});
+
+const ovRowGridEl = document.getElementById("ovRowGrid");
+if (ovRowGridEl) {
+  ovRowGridEl.addEventListener("click", () => {
+    state.showGrid = !state.showGrid;
+    scene.setShowGrid(state.showGrid);
+    updateHudButtons();
+    scheduleSaveState();
+  });
+}
+
+const ovRowComEl = document.getElementById("ovRowCom");
+if (ovRowComEl) {
+  ovRowComEl.addEventListener("click", () => {
+    state.showCom = !state.showCom;
+    scene.setShowCom(state.showCom);
+    updateHudButtons();
+    scheduleSaveState();
+  });
+}
+
+const ovRowContactEl = document.getElementById("ovRowContact");
+if (ovRowContactEl) {
+  ovRowContactEl.addEventListener("click", () => {
+    state.showGroundContact = !state.showGroundContact;
+    scene.setShowGroundContact(state.showGroundContact);
+    updateHudButtons();
+    scheduleSaveState();
+  });
+}
+
+const ovRowClothCreaseEl = document.getElementById("ovRowClothCrease");
+if (ovRowClothCreaseEl) {
+  ovRowClothCreaseEl.addEventListener("click", () => {
+    applyClothUpdate({ showCrease: !state.cloth.showCrease });
+  });
+}
+
+const ovRowToonOutlineEl = document.getElementById("ovRowToonOutline");
+if (ovRowToonOutlineEl) {
+  ovRowToonOutlineEl.addEventListener("click", toggleToonOutline);
+}
+
+document.getElementById("btnToggleIk").addEventListener("click", () => {
+  state.ikMode = !state.ikMode;
+  scene.setIkMode(state.ikMode);
+  updateHudButtons();
+  showToast(state.ikMode ? "已开启 IK 拉拽：直接拖手脚控点即可摆姿" : "已切回关节旋转模式", 1400);
+  scheduleSaveState();
+});
+
+document.getElementById("btnLookAtCam").addEventListener("click", () => {
+  if (state.modelId !== "mannequin") return;
+  pushPoseUndo();
+  const updated = scene.lookAtCamera();
+  if (!updated) return;
+  state.activePoseId = "custom";
+  state.poseMirrored = false;
+  state.pose.spine = updated.spine;
+  state.pose.chest = updated.chest;
+  state.pose.head = updated.head;
+  syncPosePresetActive();
+  renderPoseMorphControls();
+  renderJointSliders();
+  showToast("已将视线转向当前镜头", 1100);
+  scheduleSaveState();
+});
+
+function toggleClothFrozen() {
+  const nextFrozen = !state.cloth.frozen;
+  applyClothUpdate({ frozen: nextFrozen });
+  showToast(nextFrozen ? "已冻结布料，可随时临摹或落图" : "已恢复物理模拟", 1200);
+}
+
+document.getElementById("btnToggleClothFreeze").addEventListener("click", toggleClothFrozen);
+
+const btnPrimToLightEl = document.getElementById("btnPrimToLight");
+if (btnPrimToLightEl) {
+  btnPrimToLightEl.addEventListener("click", () => setActiveTab("light", false, true));
+}
+
+const btnEmptyToLightEl = document.getElementById("btnEmptyToLight");
+if (btnEmptyToLightEl) {
+  btnEmptyToLightEl.addEventListener("click", () => setActiveTab("light", false, true));
+}
+
+document.getElementById("btnClothGust").addEventListener("click", () => {
+  scene.triggerClothGust();
+  state.cloth = scene.getClothState();
+  renderClothControls();
+  updateHudButtons();
+  showToast("已施加随机阵风扰动", 1000);
+});
+
+document.getElementById("btnClothReset").addEventListener("click", () => {
+  const def = getClothPresetDef(state.cloth.preset);
+  applyClothUpdate(
+    {
+      p1: def.p1.default,
+      p2: def.p2.default,
+      innerObstacle: def.defaultInner,
+      innerParam: def.defaultInnerParam,
+      floorMode: def.defaultFloor,
+      floorHeight: def.defaultFloorHeight,
+      slack: def.defaultSlack,
+      wind: def.defaultWind,
+      windAz: def.defaultWindAz,
+      gravity: def.defaultGravity,
+      frozen: false
+    },
+    { forceRebuild: true, warmUp: true }
+  );
+  showToast(`已重抛「${def.name}」并恢复默认`, 1100);
+});
+
+document.querySelectorAll("#clothSubSeg .tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setClothSubTab(btn.dataset.clothSub, true);
+  });
+});
+
+function bindClothRange(sliderId, valId, key, getDefaultFn) {
+  const sl = document.getElementById(sliderId);
+  const valEl = document.getElementById(valId);
+  if (!sl) return;
+
+  const commit = (nextVal, save) => {
+    applyClothUpdate({ [key]: Number(nextVal) }, { save, warmUp: true });
+  };
+
+  sl.addEventListener("input", () => {
+    commit(sl.value, false);
+  });
+  sl.addEventListener("change", () => {
+    commit(sl.value, true);
+  });
+
+  const resetToDefault = () => {
+    const defVal = getDefaultFn(getClothPresetDef(state.cloth.preset));
+    commit(defVal, true);
+  };
+  sl.addEventListener("dblclick", resetToDefault);
+  if (valEl) {
+    valEl.addEventListener("click", resetToDefault);
+  }
+}
+
+bindClothRange("slClothP1", "valClothP1", "p1", (d) => d.p1.default);
+bindClothRange("slClothP2", "valClothP2", "p2", (d) => d.p2.default);
+bindClothRange("slClothInnerParam", "valClothInnerParam", "innerParam", (d) => d.defaultInnerParam);
+bindClothRange("slClothFloorHeight", "valClothFloorHeight", "floorHeight", (d) => d.defaultFloorHeight);
+bindClothRange("slClothWind", "valClothWind", "wind", (d) => d.defaultWind);
+bindClothRange("slClothWindAz", "valClothWindAz", "windAz", (d) => d.defaultWindAz);
+bindClothRange("slClothSlack", "valClothSlack", "slack", (d) => d.defaultSlack);
+bindClothRange("slClothGravity", "valClothGravity", "gravity", (d) => d.defaultGravity);
+
+document.getElementById("btnToggleRefMode").addEventListener("click", () => {
+  applyUiMode(state.uiMode === "reference" ? "workshop" : "reference", true);
+});
+
+// Active joint HUD quick actions
+document.getElementById("hudJointName").addEventListener("click", () => {
+  setActiveTab("pose", false, true);
+  setPoseSub("joints", true);
+});
+
+document.getElementById("btnHudResetJoint").addEventListener("click", resetSelectedJoint);
+
+document.getElementById("btnHudDeselectJoint").addEventListener("click", () => {
+  state.selectedJointId = null;
+  scene.setSelectedJoint(null);
+  renderJointHudBar();
+  renderBodyMapSelection();
+  renderJointSliders();
+});
+
+function setActiveCameraViewChip(viewId) {
+  document.querySelectorAll("#cameraAngles .seg-btn").forEach((b) => {
+    b.classList.toggle("active", !!viewId && b.dataset.view === viewId);
+  });
+}
+
+// Camera angle shortcuts & reset & drawer collapse
+document.querySelectorAll("#cameraAngles .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (state.viewLocked) {
+      showToast("视角已锁定", 1000);
+      return;
+    }
+    scene.setCameraView(btn.dataset.view);
+    setActiveCameraViewChip(btn.dataset.view);
+    scheduleSaveState();
+  });
+});
+
+document.getElementById("btnResetCam").addEventListener("click", () => {
+  if (state.viewLocked) {
+    showToast("请先解锁视角", 1000);
+    return;
+  }
+  scene.resetCamera();
+  setActiveCameraViewChip("threeQuarter");
+  scheduleSaveState();
+});
+
+document.getElementById("btnToggleDrawer").addEventListener("click", () => {
+  state.drawerCollapsed = !state.drawerCollapsed;
+  applyDrawerState(true);
+});
+
+// Bottom dock tabs
+document.querySelectorAll("#dockTabs .dock-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setActiveTab(btn.dataset.tab, true, true);
+  });
+});
+
+// Pose sub-tabs & toolbar actions
+document.querySelectorAll("#poseSubSeg .tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => setPoseSub(btn.dataset.sub, true));
+});
+
+document.getElementById("btnRandomPose").addEventListener("click", () => {
+  pushPoseUndo();
+  const gen = generateRandomPose(state.poseCat);
+  state.activePoseId = "random";
+  state.pose = gen.pose;
+  state.extremities = normalizeExtremities(gen.extremities);
+  scene.setPose(state.pose);
+  scene.setExtremities(state.extremities);
+  renderPosePresets();
+  renderExtremityControls();
+  renderCustomPoses();
+  renderJointSliders();
+  showToast(`随机姿态：${gen.label}`, 1200);
+  scheduleSaveState();
+});
+
+document.getElementById("btnUndoPose").addEventListener("click", () => {
+  const prev = poseUndoStack.pop();
+  if (!prev) return;
+  state.activePoseId = prev.activePoseId;
+  state.poseMirrored = !!prev.poseMirrored;
+  state.poseControls = normalizePoseControlValues(state.activePoseId, prev.poseControls);
+  state.pose = normalizePose(prev.pose);
+  if (prev.extremities) state.extremities = normalizeExtremities(prev.extremities);
+  scene.setPose(state.pose);
+  scene.setExtremities(state.extremities);
+  renderPosePresets();
+  renderExtremityControls();
+  renderCustomPoses();
+  renderJointSliders();
+  updateUndoButton();
+  scheduleSaveState();
+});
+
+document.getElementById("btnMirrorPose").addEventListener("click", () => {
+  pushPoseUndo();
+  state.pose = mirrorPose(state.pose);
+  state.extremities = mirrorExtremities(state.extremities);
+  if (hasPoseControls(state.activePoseId)) {
+    state.poseMirrored = !state.poseMirrored;
+  } else {
+    state.activePoseId = "custom";
+    state.poseMirrored = false;
+  }
+  scene.setPose(state.pose);
+  scene.setExtremities(state.extremities);
+  renderPosePresets();
+  renderExtremityControls();
+  renderJointSliders();
+  showToast("已左右镜像", 1000);
+  scheduleSaveState();
+});
+
+document.getElementById("btnResetPose").addEventListener("click", () => {
+  pushPoseUndo();
+  state.activePoseId = "apose";
+  state.poseMirrored = false;
+  state.poseControls = getDefaultPoseControlValues("apose");
+  state.pose = normalizePose(POSE_PRESETS.find((p) => p.id === "apose").pose);
+  state.extremities = normalizeExtremities(getPoseDefaultExtremities("apose"));
+  scene.setPose(state.pose);
+  scene.setExtremities(state.extremities);
+  renderPosePresets();
+  renderExtremityControls();
+  renderJointSliders();
+  showToast("已重置基准 A 姿", 1000);
+  scheduleSaveState();
+});
+
+document.querySelectorAll("#poseScopeSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = ["full", "upper", "lower"].includes(btn.dataset.scope) ? btn.dataset.scope : "full";
+    if (state.poseScope === next) return;
+    state.poseScope = next;
+    renderPoseScopeSeg();
+    const hint = next === "upper"
+      ? "混搭模式：仅套用上半身与手势"
+      : (next === "lower" ? "混搭模式：仅套用下半身与脚型" : "已切回全身动作套用");
+    showToast(hint, 1300);
+    scheduleSaveState();
+  });
+});
+
+document.getElementById("btnApplyPoseCam").addEventListener("click", () => {
+  if (state.viewLocked) {
+    showToast("视角已锁定，请先解锁", 1100);
+    return;
+  }
+  const rec = getPoseRecommendedCamera(state.activePoseId);
+  if (!rec) return;
+  scene.applyCameraRecipe(rec, state.poseMirrored, true);
+  setActiveCameraViewChip(null);
+  syncFocalControl();
+  showToast(`已切换构图：${rec.hint || "推荐视角"}`, 1300);
+  scheduleSaveState();
+});
+
+document.getElementById("btnToggleMorphTray").addEventListener("click", () => {
+  if (!hasPoseControls(state.activePoseId)) return;
+  state.morphTrayCollapsed = !state.morphTrayCollapsed;
+  renderPoseMorphControls();
+  scheduleSaveState();
+});
+
+document.getElementById("btnResetPoseMorph").addEventListener("click", () => {
+  if (!hasPoseControls(state.activePoseId)) return;
+  if (arePoseControlsAtDefault(state.activePoseId, state.poseControls)) return;
+  pushPoseUndo();
+  state.poseControls = getDefaultPoseControlValues(state.activePoseId);
+  applyActivePoseControls();
+  renderPoseMorphControls();
+  scheduleSaveState();
+  showToast("已恢复该动作默认参数", 1000);
+});
+
+// Hand / Foot preset panel toggles
+document.querySelectorAll("#extPartSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.extPart = btn.dataset.part === "foot" ? "foot" : "hand";
+    const g = document.getElementById("extPresetGrid");
+    if (g) g.scrollTop = 0;
+    renderExtremityControls();
+    scheduleSaveState();
+  });
+});
+
+document.querySelectorAll("#extSideSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.extSide = ["both", "l", "r"].includes(btn.dataset.side) ? btn.dataset.side : "both";
+    renderExtremityControls();
+    scheduleSaveState();
+  });
+});
+
+function switchDetailSide(side) {
+  const next = side === "l" ? "l" : "r";
+  if (state.detailSide === next) return;
+  state.detailSide = next;
+  scene.setDetailSide(next, state.modelId === "foot");
+  scene.setExtremities(state.extremities);
+  renderExtremityControls();
+  renderMannequinConfig();
+  scheduleSaveState();
+}
+
+document.querySelectorAll("#detailPoseSideSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchDetailSide(btn.dataset.side));
+});
+
+document.querySelectorAll("#detailSideGrid .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchDetailSide(btn.dataset.side));
+});
+
+document.getElementById("btnResetDetailPose").addEventListener("click", () => {
+  const side = state.detailSide === "l" ? "l" : "r";
+  if (state.modelId === "hand") {
+    state.extremities[side + "Hand"] = "relax";
+    showToast("已重置为自然放松手势", 1000);
+  } else if (state.modelId === "foot") {
+    state.extremities[side + "Foot"] = "flat";
+    showToast("已重置为平踩站立脚型", 1000);
+  }
+  scene.setExtremities(state.extremities);
+  renderExtremityControls();
+  scheduleSaveState();
+});
+
+document.getElementById("btnResetOneJoint").addEventListener("click", resetSelectedJoint);
+
+// SVG Body Map node clicks
+document.querySelectorAll("#bodyMapSvg .bm-node").forEach((node) => {
+  node.addEventListener("click", () => {
+    const jid = node.dataset.joint;
+    if (!JOINT_MAP[jid]) return;
+    state.selectedJointId = jid;
+    scene.setSelectedJoint(jid);
+    renderJointHudBar();
+    renderBodyMapSelection();
+    renderJointSliders();
+    scheduleSaveState();
+  });
+});
+
+document.getElementById("btnSwitchMannequin").addEventListener("click", () => {
+  state.modelId = "mannequin";
+  if (state.renderStyle === "original") state.renderStyle = "clay";
+  scene.setModel("mannequin", true);
+  scene.setPose(state.pose);
+  scene.setSelectedJoint(state.selectedJointId);
+  syncAllUI();
+  pushHostStatus();
+  scheduleSaveState();
+});
+
+document.getElementById("btnResetExternalPose").addEventListener("click", () => {
+  scene.resetExternalPose();
+  renderExternalPoseControls();
+  showToast("已重置外部骨骼", 1100);
+});
+
+document.getElementById("btnSaveCustomPose").addEventListener("click", async () => {
+  if (state.customPoses.length >= 6) {
+    showToast("最多保存 6 组，请先删除旧项", 1600);
+    return;
+  }
+  const slotId = "u_" + String(Date.now()).slice(-6);
+  const slotName = `自定义动作 #${state.customPoses.length + 1}`;
+  state.customPoses.push({
+    id: slotId,
+    name: slotName,
+    pose: compactPose(state.pose),
+    ext: { ...state.extremities }
+  });
+  state.activePoseId = slotId;
+  await storeSetJson(CUSTOM_POSES_KEY, state.customPoses);
+  renderCustomPoses();
+  showToast(`已保存：${slotName}`, 1200);
+});
+
+// Continuous head-to-body ratio slider (full 2.8 ~ 8.0, rAF-coalesced rebuild)
+const slHeadRatioEl = document.getElementById("slHeadRatio");
+let headRatioRaf = 0;
+let pendingHeadRatio = null;
+
+function flushHeadRatioUpdate() {
+  headRatioRaf = 0;
+  if (pendingHeadRatio === null) return;
+  const r = pendingHeadRatio;
+  pendingHeadRatio = null;
+  state.headRatio = r;
+  scene.setMannequinConfig({ headRatio: r }, false);
+  if (fitStyleToRatio(r)) renderMannequinConfig();
+  const pDef = resolveProportion(r);
+  document.getElementById("proportionReadout").textContent = `${r.toFixed(1)} 头 · ${pDef.desc}`;
+  document.querySelectorAll("#proportionGrid .tile--sm").forEach((b) => {
+    b.classList.toggle("active", Math.abs(Number(b.textContent) - r) < 0.05);
+  });
+}
+
+slHeadRatioEl.addEventListener("input", () => {
+  pendingHeadRatio = Math.round(Number(slHeadRatioEl.value) * 10) / 10;
+  if (!headRatioRaf) {
+    headRatioRaf = requestAnimationFrame(flushHeadRatioUpdate);
+  }
+});
+slHeadRatioEl.addEventListener("change", () => {
+  if (headRatioRaf) {
+    cancelAnimationFrame(headRatioRaf);
+    flushHeadRatioUpdate();
+  }
+  renderMannequinConfig();
+  pushHostStatus();
+  scheduleSaveState();
+});
+
+// Continuous logarithmic focal length slider (12mm ~ 300mm) + animated reset to 50mm
+const slFocalEl = document.getElementById("slFocal");
+if (slFocalEl) {
+  slFocalEl.addEventListener("pointerdown", () => cancelFocalAnimation());
+  slFocalEl.addEventListener("input", () => {
+    cancelFocalAnimation();
+    const mm = sliderToFocalMm(slFocalEl.value);
+    if (mm !== scene.focalMm) {
+      scene.setFocalLength(mm, true);
+    }
+    syncFocalControl(Number(slFocalEl.value));
+  });
+  slFocalEl.addEventListener("change", () => scheduleSaveState());
+  slFocalEl.addEventListener("dblclick", () => {
+    animateFocalTo(FOCAL_DEFAULT_MM);
+  });
+}
+
+const fovReadoutEl = document.getElementById("fovReadout");
+if (fovReadoutEl) {
+  fovReadoutEl.addEventListener("click", () => {
+    if (Math.round(scene.focalMm) === FOCAL_DEFAULT_MM) return;
+    animateFocalTo(FOCAL_DEFAULT_MM);
+  });
+}
+
+// Lighting intensity / rim sliders (with double-click & click-value reset to default)
+const LIGHT_SLIDERS = [
+  { id: "slKeyInt", valId: "valKeyInt", key: "keyInt", fmt: (v) => Number(v).toFixed(2) },
+  { id: "slAmbInt", valId: "valAmbInt", key: "ambInt", fmt: (v) => Number(v).toFixed(2) },
+  { id: "slRimAz", valId: "valRimAz", key: "rimAz", fmt: (v) => `${Math.round(v)}°` },
+  { id: "slRimInt", valId: "valRimInt", key: "rimInt", fmt: (v) => Number(v).toFixed(2) }
+];
+
+for (const cfg of LIGHT_SLIDERS) {
+  const el = document.getElementById(cfg.id);
+  const valEl = document.getElementById(cfg.valId);
+  const applyVal = (v, save) => {
+    const wasPreset = state.lightPresetId !== "custom";
+    state.lightPresetId = "custom";
+    state.lighting[cfg.key] = v;
+    if (el) el.value = String(v);
+    if (valEl) valEl.textContent = cfg.fmt(v);
+    scene.setLighting({ [cfg.key]: v });
+    scheduleLightSphereRender();
+    if (wasPreset) syncLightPresetActive();
+    updateHudButtons();
+    if (save) scheduleSaveState();
+  };
+  el.addEventListener("input", () => applyVal(Number(el.value), false));
+  el.addEventListener("change", () => scheduleSaveState());
+  const resetOne = () => {
+    const def = LIGHT_PRESETS[0][cfg.key];
+    if (Math.abs(Number(el.value) - def) < 1e-4) return;
+    applyVal(def, true);
+  };
+  el.addEventListener("dblclick", resetOne);
+  if (valEl) valEl.addEventListener("click", resetOne);
+}
+
+// ---- External Model Import (.glb / .vrm / .obj) ----
+
+async function importModelBuffer(fileName, arrayBuffer) {
+  showToast("正在解析模型...", 1800);
+  try {
+    const info = await scene.loadExternalModel(fileName, arrayBuffer);
+    state.modelId = "external";
+    state.selectedJointId = null;
+    state.renderStyle = info.hasTextures ? "original" : "clay";
+    state.selectedExtJointId = info.joints.length ? info.joints[0].id : null;
+    syncAllUI();
+    pushHostStatus();
+    showToast(`已导入：${info.fileName}`, 1800);
+  } catch (e) {
+    showToast("解析失败：" + (e.message || String(e)), 2800);
+  }
+}
+
+async function pollFilePickJob(jobId) {
+  return new Promise((resolve) => {
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      attempts++;
+      const res = await hostInvoke("file.read", { jobId });
+      if (!res.ok || !res.value) {
+        if (attempts >= 120) {
+          clearInterval(timer);
+          resolve({ ok: false, error: "读取文件超时" });
+        }
+        return;
+      }
+      const st = res.value.state;
+      if (st === "done") {
+        clearInterval(timer);
+        resolve({ ok: true, name: res.value.name || "model.glb", data: res.value.data || "" });
+      } else if (st === "cancelled" || st === "error" || st === "timeout") {
+        clearInterval(timer);
+        resolve({ ok: false, cancelled: st === "cancelled", error: res.value.error || st });
+      } else if (attempts >= 120) {
+        clearInterval(timer);
+        resolve({ ok: false, error: "读取超时" });
+      }
+    }, 500);
+  });
+}
+
+const hiddenFileInput = document.getElementById("hiddenModelFileInput");
+hiddenFileInput.addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  await importModelBuffer(file.name, buf);
+});
+
+async function triggerExternalImport() {
+  if (window.reverie && typeof window.reverie.invokeAsync === "function") {
+    const pickRes = await hostInvoke("file.pick", {
+      mimeTypes: ["model/gltf-binary", "application/octet-stream", "*/*"],
+      accept: [".glb", ".vrm", ".obj"]
+    });
+    if (pickRes.ok && pickRes.value) {
+      if (typeof pickRes.value.data === "string" && pickRes.value.data) {
+        await importModelBuffer(pickRes.value.name || "model.glb", base64ToArrayBuffer(pickRes.value.data));
+        return;
+      }
+      if (pickRes.value.jobId) {
+        showToast("请选择 .glb / .vrm / .obj 文件", 2000);
+        const readRes = await pollFilePickJob(pickRes.value.jobId);
+        if (readRes.ok && readRes.data) {
+          await importModelBuffer(readRes.name, base64ToArrayBuffer(readRes.data));
+        } else if (!readRes.cancelled) {
+          showToast("导入失败：" + (readRes.error || "未知错误"), 2400);
+        }
+        return;
+      }
+    }
+  }
+  hiddenFileInput.click();
+}
+
+// ---- Stamp & Export Settings Pane Wiring ----
+
+document.querySelectorAll("#stampModeSeg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.mode === "download" ? "download" : "export";
+    if (state.stamp.outputMode === mode) return;
+    state.stamp.outputMode = mode;
+    renderStampControls();
+    scheduleSaveState();
+  });
+});
+
+document.getElementById("btnRefreshDoc").addEventListener("click", async () => {
+  await refreshDocStatus(true);
+  showToast("已刷新画布与接口状态", 1100);
+});
+
+document.getElementById("inputLayerName").addEventListener("change", (e) => {
+  state.stamp.layerName = e.target.value.trim() || "3D参考图层";
+  scheduleSaveState();
+});
+
+document.getElementById("slStampOpacity").addEventListener("input", (e) => {
+  state.stamp.opacity = Number(e.target.value);
+  document.getElementById("valStampOpacity").textContent = `${state.stamp.opacity}%`;
+});
+document.getElementById("slStampOpacity").addEventListener("change", () => scheduleSaveState());
+
+document.querySelectorAll("#resGrid .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.stamp.res = Number(btn.dataset.res) || 1536;
+    renderStampControls();
+    scheduleSaveState();
+  });
+});
+
+document.getElementById("rowAutoTransform").addEventListener("click", () => {
+  state.stamp.autoTransform = !state.stamp.autoTransform;
+  renderStampControls();
+  scheduleSaveState();
+});
+
+document.getElementById("rowIncludeGrid").addEventListener("click", () => {
+  state.stamp.includeGrid = !state.stamp.includeGrid;
+  renderStampControls();
+  scheduleSaveState();
+});
+
+// ---- Primary Stamp / Download Execution ----
+
+function setStampBusy(busy, labelText = null) {
+  isBusy = busy;
+  const primaryBtn = document.getElementById("btnPrimaryStamp");
+  const primaryLabel = document.getElementById("primaryStampLabel");
+  primaryBtn.disabled = busy;
+  if (busy) {
+    primaryLabel.textContent = labelText || "处理中...";
+  } else {
+    primaryLabel.textContent = resolvePrimaryStampLabel();
+  }
+}
+
+function getViewportAspect() {
+  return scene.getVisibleAspect();
+}
+
+function handleSaveResult(res) {
+  if (!res.ok) {
+    showToast("导出失败：" + (res.error || "未知错误"), 2400);
+    setStampBusy(false);
+    return;
+  }
+  if (res.mode === "browserDownload") {
+    showToast(`已下载透明 PNG (${res.width}×${res.height})`, 2000);
+    setStampBusy(false);
+    return;
+  }
+  setStampBusy(false);
+  const hint = res.fallbackReason === "legacy_host_4m"
+    ? "旧版宿主不支持 >4M 直写，已转为保存 PNG"
+    : "请保存 PNG，保存后可在画布「导入图片」";
+  showToast(hint, 2800);
+  pollFileSaveStatus(res.jobId, (st, err) => {
+    if (st === "done") {
+      showToast("透明 PNG 已保存", 2000);
+      hostInvoke("ui.toast", { message: "chi3d 透明 PNG 已保存，可在画布「导入图片」" });
+    } else if (st !== "cancelled") {
+      showToast("PNG 保存失败：" + (err || st), 2400);
+    }
+  });
+}
+
+document.getElementById("btnPrimaryStamp").addEventListener("click", async () => {
+  if (isBusy) return;
+  const isDownload = state.stamp.outputMode === "download";
+  const hasHost = !!(window.reverie && typeof window.reverie.invokeAsync === "function");
+
+  if (isDownload || !hasHost) {
+    setStampBusy(true, "渲染中...");
+    try {
+      const res = await exportTransparentPng({
+        scene,
+        viewportAspect: getViewportAspect(),
+        exportLongEdge: state.stamp.res,
+        includeGrid: state.stamp.includeGrid,
+        modelId: state.modelId
+      });
+      handleSaveResult(res);
+    } catch (e) {
+      showToast("导出异常：" + String(e), 2400);
+      setStampBusy(false);
+    }
+    return;
+  }
+
+  setStampBusy(true, "落图中...");
+  try {
+    const res = await executeSmartStamp({
+      scene,
+      viewportAspect: getViewportAspect(),
+      layerName: state.stamp.layerName,
+      opacity: state.stamp.opacity / 100,
+      colorLabel: state.stamp.colorLabel,
+      autoTransform: state.stamp.autoTransform,
+      includeGrid: state.stamp.includeGrid,
+      exportLongEdge: state.stamp.res,
+      modelId: state.modelId,
+      panelId: PANEL_ID,
+      onProgress: (msg) => {
+        if (msg && (msg.includes("像素块") || msg.includes("stampImage"))) {
+          setStampBusy(true, "写入中...");
+        }
+      }
+    });
+
+    if (!res.ok) {
+      showToast("落图失败：" + (res.error || "未知错误"), 2600);
+      setStampBusy(false);
+      return;
+    }
+    if (res.mode === "pngExport") {
+      await refreshDocStatus();
+      handleSaveResult(res);
+      return;
+    }
+    await refreshDocStatus();
+    setStampBusy(false);
+    showToast(`已落图 (${res.width}×${res.height})`, 1800);
+  } catch (e) {
+    showToast("落图异常：" + String(e), 2600);
+    setStampBusy(false);
+  }
+});
+
+// ---- Interactive Window Resize Grip (panel.setBounds) ----
+
+(function bindWindowResizeGrip() {
+  const grip = document.getElementById("windowResizeGrip");
+  const sizeBadge = document.getElementById("resizeSizeBadge");
+  if (!grip) return;
+
+  const MIN_INTERVAL_MS = 40;
+  const STEP_PX = 4;
+
+  let drag = null;
+  let inFlight = false;
+  let pendingMove = false;
+  let pendingFinal = null;
+  let retryTimer = 0;
+  let settleTimer = 0;
+  let fallbackUnfreezeTimer = 0;
+  let lastSentAt = 0;
+  let lastBadgeText = "";
+
+  function getActiveLimits() {
+    return state.uiMode === "reference" ? REF_LIMITS : WORKSHOP_LIMITS;
+  }
+
+  function getActiveDefault() {
+    return state.uiMode === "reference" ? REF_BOUNDS : WORKSHOP_BOUNDS;
+  }
+
+  function storeModeBounds(w, h) {
+    if (state.uiMode === "reference") {
+      state.refBounds = clampBounds({ width: w, height: h }, REF_LIMITS, REF_BOUNDS);
+    } else {
+      state.workshopBounds = clampBounds({ width: w, height: h }, WORKSHOP_LIMITS, WORKSHOP_BOUNDS);
+    }
+  }
+
+  function updateSizeBadge(w, h) {
+    if (!sizeBadge) return;
+    const text = `${w} × ${h}`;
+    if (text !== lastBadgeText) {
+      lastBadgeText = text;
+      sizeBadge.textContent = text;
+    }
+  }
+
+  function enterResizingVisualState() {
+    clearTimeout(settleTimer);
+    clearTimeout(fallbackUnfreezeTimer);
+    if (viewportSyncRaf) {
+      cancelAnimationFrame(viewportSyncRaf);
+      viewportSyncRaf = 0;
+    }
+    const vpRect = viewportWrap.getBoundingClientRect();
+    if (vpRect.width > 0 && vpRect.height > 0) {
+      viewportWrap.style.setProperty("--resize-cw", `${Math.round(vpRect.width)}px`);
+      viewportWrap.style.setProperty("--resize-ch", `${Math.round(vpRect.height)}px`);
+    }
+    isWindowResizing = true;
+    scene.setResizeSuspended(true);
+    document.body.classList.add("window-resizing");
+    document.body.classList.remove("window-resizing-moved");
+  }
+
+  function exitResizingVisualState() {
+    clearTimeout(fallbackUnfreezeTimer);
+    fallbackUnfreezeTimer = 0;
+    if (!isWindowResizing) return;
+    isWindowResizing = false;
+    resizeCooldownUntil = performance.now() + 280;
+    document.body.classList.remove("window-resizing", "window-resizing-moved");
+    viewportWrap.style.removeProperty("--resize-cw");
+    viewportWrap.style.removeProperty("--resize-ch");
+    scene.setResizeSuspended(false);
+    syncViewportSize(true);
+    requestAnimationFrame(() => syncViewportSize(true));
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => syncViewportSize(true), 96);
+    window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+  }
+
+  function quantizeDim(val, min, max) {
+    if (val <= min) return min;
+    if (val >= max) return max;
+    const q = Math.round(val / STEP_PX) * STEP_PX;
+    return Math.max(min, Math.min(max, q));
+  }
+
+  function sendBoundsNow(w, h, persist, onDone) {
+    inFlight = true;
+    lastSentAt = performance.now();
+    markSelfBounds(w, h, persist ? 360 : 280);
+    storeModeBounds(w, h);
+    hostInvoke("panel.setBounds", {
+      id: PANEL_ID,
+      width: w,
+      height: h,
+      collapsed: false,
+      persist
+    }).finally(() => {
+      inFlight = false;
+      if (typeof onDone === "function") onDone();
+      if (pendingFinal) {
+        const fin = pendingFinal;
+        pendingFinal = null;
+        sendBoundsNow(fin.w, fin.h, true, () => {
+          exitResizingVisualState();
+          syncViewportSize(true);
+          requestAnimationFrame(() => syncViewportSize(true));
+        });
+        return;
+      }
+      if (drag && pendingMove) {
+        pendingMove = false;
+        pumpResize();
+      }
+    });
+  }
+
+  function pumpResize() {
+    if (!drag) return;
+    if (inFlight) {
+      pendingMove = true;
+      return;
+    }
+    const elapsed = performance.now() - lastSentAt;
+    if (elapsed < MIN_INTERVAL_MS) {
+      if (!retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = 0;
+          pumpResize();
+        }, Math.max(4, Math.ceil(MIN_INTERVAL_MS - elapsed)));
+      }
+      return;
+    }
+    const w = quantizeDim(drag.nextW, drag.minW, drag.maxW);
+    const h = quantizeDim(drag.nextH, drag.minH, drag.maxH);
+    if (w === drag.sentW && h === drag.sentH) return;
+    drag.sentW = w;
+    drag.sentH = h;
+    pendingMove = false;
+    sendBoundsNow(w, h, false);
+  }
+
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch (_) {}
+
+    const limits = getActiveLimits();
+    const fallback = getActiveDefault();
+    const curBounds = state.uiMode === "reference" ? state.refBounds : state.workshopBounds;
+    const baseW = Math.round(window.innerWidth || curBounds.width || fallback.width);
+    const baseH = Math.round(window.innerHeight || curBounds.height || fallback.height);
+
+    pendingFinal = null;
+    pendingMove = false;
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    enterResizingVisualState();
+    lastBadgeText = "";
+    updateSizeBadge(baseW, baseH);
+
+    drag = {
+      pointerId: e.pointerId,
+      startScreenX: e.screenX,
+      startScreenY: e.screenY,
+      baseW,
+      baseH,
+      nextW: baseW,
+      nextH: baseH,
+      sentW: baseW,
+      sentH: baseH,
+      minW: limits.minW,
+      maxW: limits.maxW,
+      minH: limits.minH,
+      maxH: limits.maxH,
+      moved: false
+    };
+
+    // Query host viewport bounds asynchronously to clamp safely inside screen
+    hostInvoke("panel.getBounds", { id: PANEL_ID }).then((res) => {
+      if (!drag || !res || !res.ok || !res.value) return;
+      const v = res.value;
+      if (typeof v.viewportWidth === "number" && v.viewportWidth > 200) {
+        drag.maxW = Math.min(limits.maxW, Math.floor(v.viewportWidth - 24));
+      }
+      if (typeof v.viewportHeight === "number" && v.viewportHeight > 220) {
+        drag.maxH = Math.min(limits.maxH, Math.floor(v.viewportHeight - 96));
+      }
+    });
+  });
+
+  grip.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.screenX - drag.startScreenX;
+    const dy = e.screenY - drag.startScreenY;
+    if (!drag.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+      drag.moved = true;
+      document.body.classList.add("window-resizing-moved");
+    }
+
+    const nextW = Math.round(Math.max(drag.minW, Math.min(drag.maxW, drag.baseW + dx)));
+    const nextH = Math.round(Math.max(drag.minH, Math.min(drag.maxH, drag.baseH + dy)));
+    if (nextW === drag.nextW && nextH === drag.nextH) return;
+    drag.nextW = nextW;
+    drag.nextH = nextH;
+    updateSizeBadge(nextW, nextH);
+
+    pumpResize();
+  });
+
+  const endResize = (e) => {
+    if (!drag) return;
+    if (e && typeof e.pointerId === "number" && e.pointerId !== drag.pointerId) return;
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    pendingMove = false;
+
+    const finished = drag;
+    drag = null;
+
+    if (!finished.moved) {
+      exitResizingVisualState();
+      return;
+    }
+
+    const finalW = finished.nextW;
+    const finalH = finished.nextH;
+    scheduleSaveState(100);
+
+    // Ensure visual state always recovers promptly even if bridge is slow or in preview mode
+    clearTimeout(fallbackUnfreezeTimer);
+    fallbackUnfreezeTimer = setTimeout(() => {
+      exitResizingVisualState();
+    }, 180);
+
+    if (inFlight) {
+      pendingFinal = { w: finalW, h: finalH };
+    } else {
+      sendBoundsNow(finalW, finalH, true, () => {
+        exitResizingVisualState();
+      });
+    }
+  };
+
+  grip.addEventListener("pointerup", endResize);
+  grip.addEventListener("pointercancel", endResize);
+  grip.addEventListener("lostpointercapture", endResize);
+
+  grip.addEventListener("dblclick", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const def = getActiveDefault();
+    markSelfBounds(def.width, def.height, 360);
+    storeModeBounds(def.width, def.height);
+    await hostInvoke("panel.setBounds", {
+      id: PANEL_ID,
+      width: def.width,
+      height: def.height,
+      collapsed: false,
+      persist: true
+    });
+    syncViewportSize(true);
+    scheduleSaveState(80);
+    showToast(`已还原默认尺寸 (${def.width}×${def.height})`, 1200);
+  });
+})();
+
+// ---- Host Events & Boot ----
+
+window.addEventListener("reverie-theme-change", () => {
+  syncHostThemeClass();
+  scheduleLightSphereRender();
+  scene.requestRender();
+});
+
+if (window.reverie && typeof window.reverie.on === "function") {
+  window.reverie.on("document.opened", () => refreshDocStatus());
+  window.reverie.on("canvas.resized", () => refreshDocStatus());
+  window.reverie.on("panel.boundsChanged", async (payload) => {
+    const now = performance.now();
+    // Skip redundant store.get & viewport thrashing caused by our own drag/setBounds calls
+    if (isWindowResizing) return;
+    if (now < resizeCooldownUntil) {
+      if (payload && typeof payload.width === "number" && typeof payload.height === "number") {
+        if (state.uiMode === "reference") {
+          state.refBounds = clampBounds(payload, REF_LIMITS, REF_BOUNDS);
+        } else {
+          state.workshopBounds = clampBounds(payload, WORKSHOP_LIMITS, WORKSHOP_BOUNDS);
+        }
+      }
+      syncViewportSize();
+      return;
+    }
+
+    const matchesSelf =
+      lastSelfBounds &&
+      now - lastSelfBounds.at < 450 &&
+      payload &&
+      Math.abs(Number(payload.width) - lastSelfBounds.width) <= 2 &&
+      Math.abs(Number(payload.height) - lastSelfBounds.height) <= 2;
+
+    if (!matchesSelf) {
+      const saved = await storeGetJson(STATE_KEY);
+      if (saved && (saved.uiMode === "reference" || saved.uiMode === "workshop") && saved.uiMode !== state.uiMode) {
+        applyUiMode(saved.uiMode, false);
+      }
+    }
+    if (payload && typeof payload.width === "number" && typeof payload.height === "number") {
+      if (state.uiMode === "reference") {
+        state.refBounds = clampBounds(payload, REF_LIMITS, REF_BOUNDS);
+      } else {
+        state.workshopBounds = clampBounds(payload, WORKSHOP_LIMITS, WORKSHOP_BOUNDS);
+      }
+    }
+    syncViewportSize();
+  });
+}
+
+syncAllUI();
+restoreFromStore().then(() => {
+  refreshDocStatus();
+  syncViewportSize(true);
+  pushHostStatus();
+});

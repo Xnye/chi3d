@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>chi3d · ReveriePaint 本地网页预览台</title>
+  <style>
+    :root {
+      --host-bg: #16191d;
+      --host-bar: #1f242a;
+      --host-panel: rgba(34, 40, 47, 0.94);
+      --host-border: rgba(255, 255, 255, 0.1);
+      --host-text: #eceae6;
+      --host-sub: #95a0ac;
+      --host-accent: #7299b8;
+    }
+
+    body.light {
+      --host-bg: #e5e8ec;
+      --host-bar: #f3f4f6;
+      --host-panel: rgba(246, 247, 249, 0.94);
+      --host-border: rgba(15, 23, 42, 0.12);
+      --host-text: #1e2329;
+      --host-sub: #64707d;
+      --host-accent: #527c9e;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--host-bg);
+      color: var(--host-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
+      font-size: 13px;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 14px;
+      background: var(--host-bar);
+      border-bottom: 1px solid var(--host-border);
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .app-title {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .chip {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(114, 153, 184, 0.18);
+      color: var(--host-accent);
+      border: 1px solid rgba(114, 153, 184, 0.35);
+      font-weight: 600;
+    }
+
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px;
+      border-radius: 9px;
+      background: rgba(128, 140, 155, 0.12);
+      border: 1px solid var(--host-border);
+    }
+
+    .btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--host-text);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      background: rgba(128, 140, 155, 0.18);
+    }
+
+    .btn.active {
+      background: var(--host-accent);
+      color: #ffffff;
+    }
+
+    .btn.outline {
+      border-color: var(--host-border);
+      background: rgba(128, 140, 155, 0.08);
+    }
+
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background-image:
+        radial-gradient(circle at 24% 20%, rgba(114, 153, 184, 0.08), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(127, 168, 138, 0.06), transparent 45%);
+    }
+
+    /* Simulated ReveriePaint Document Canvas */
+    .doc-frame {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100% - 380px);
+      max-height: 100%;
+    }
+
+    @media (max-width: 900px) {
+      .doc-frame { max-width: 100%; }
+    }
+
+    .doc-meta {
+      font-size: 11.5px;
+      color: var(--host-sub);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .doc-canvas-box {
+      position: relative;
+      border-radius: 6px;
+      border: 1px solid var(--host-border);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
+      background-color: #ffffff;
+      background-image:
+        linear-gradient(45deg, #f0f2f5 25%, transparent 25%),
+        linear-gradient(-45deg, #f0f2f5 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #f0f2f5 75%),
+        linear-gradient(-45deg, transparent 75%, #f0f2f5 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      overflow: hidden;
+    }
+
+    #simCanvas {
+      display: block;
+      max-width: 52vw;
+      max-height: 70vh;
+      width: auto;
+      height: auto;
+    }
+
+    .transform-box {
+      display: none;
+      position: absolute;
+      inset: 8%;
+      border: 1.5px dashed #4a90e2;
+      pointer-events: none;
+    }
+
+    .transform-box.show {
+      display: block;
+    }
+
+    .transform-tag {
+      position: absolute;
+      top: -1px;
+      left: -1px;
+      background: #4a90e2;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-bottom-right-radius: 5px;
+    }
+
+    /* Simulated Floating Plugin Panel */
+    .floating-panel {
+      position: absolute;
+      right: 22px;
+      top: 22px;
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      border: 1px solid var(--host-border);
+      background: var(--host-panel);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+      overflow: hidden;
+      transition: width 0.14s ease, height 0.14s ease;
+      z-index: 20;
+    }
+
+    .floating-panel.resizing-live {
+      transition: none;
+    }
+
+    .floating-panel.collapsed {
+      width: 170px !important;
+      height: 34px !important;
+    }
+
+    .panel-header {
+      height: 32px;
+      flex: 0 0 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--host-border);
+      cursor: grab;
+      user-select: none;
+    }
+
+    .panel-header:active { cursor: grabbing; }
+
+    .panel-head-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .panel-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #7299b8;
+    }
+
+    .panel-sub {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(114, 153, 184, 0.2);
+      color: var(--host-accent);
+    }
+
+    .panel-head-btns {
+      display: flex;
+      gap: 4px;
+    }
+
+    .head-mini {
+      border: none;
+      background: transparent;
+      color: var(--host-sub);
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 5px;
+      border-radius: 5px;
+    }
+
+    .head-mini:hover {
+      background: rgba(128, 140, 155, 0.2);
+      color: var(--host-text);
+    }
+
+    #studioFrame {
+      width: 100%;
+      flex: 1 1 auto;
+      border: 0;
+      background: transparent;
+      display: block;
+    }
+
+    .floating-panel.collapsed #studioFrame {
+      display: none;
+    }
+
+    .host-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(10px);
+      background: rgba(20, 24, 29, 0.92);
+      color: #f4f3ef;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      z-index: 60;
+    }
+
+    .host-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <div class="app-title">
+          <span>ReveriePaint 插件预览台</span>
+          <span class="chip">xnye.chi3d v0.1.0</span>
+        </div>
+        <div class="ctrl-group" id="docSizeGroup">
+          <button class="btn active" data-w="1200" data-h="1600">1200×1600</button>
+          <button class="btn" data-w="2048" data-h="2048">2048×2048</button>
+          <button class="btn" data-w="3000" data-h="4000">3000×4000 (&gt;4M)</button>
+        </div>
+        <div class="ctrl-group" id="stampApiGroup" title="模拟新版宿主 layers.stampImage (#316) 或旧版 4M 限制宿主">
+          <button class="btn active" data-stamp-api="on">stampImage</button>
+          <button class="btn" data-stamp-api="off">旧版(4M限)</button>
+        </div>
+      </div>
+
+      <div class="toolbar-right">
+        <div class="ctrl-group" id="themeGroup">
+          <button class="btn active" data-theme="dark">深色主题</button>
+          <button class="btn" data-theme="purple">紫夜主题</button>
+          <button class="btn" data-theme="light">浅色主题</button>
+        </div>
+        <button class="btn outline" id="btnClearCanvas">清空画布落图</button>
+        <button class="btn outline" id="btnToggleCollapse">收起/展开面板</button>
+        <button class="btn outline" id="btnResetStore">重置缓存状态</button>
+        <a class="btn outline" href="/benchmark.html" target="_blank" style="text-decoration:none;display:inline-flex;align-items:center;">对比验证台 ↗</a>
+      </div>
+    </header>
+
+    <main class="stage" id="stageEl">
+      <div class="doc-frame">
+        <div class="doc-meta">
+          <span id="docInfoText">模拟画布：1200 × 1600 px (1.92M px)</span>
+          <span id="layerInfoText">当前图层：背景层</span>
+        </div>
+        <div class="doc-canvas-box">
+          <canvas id="simCanvas" width="1200" height="1600"></canvas>
+          <div class="transform-box" id="transformBox">
+            <span class="transform-tag">REVP 原生变换工具已激活</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="floating-panel" id="floatingPanel" style="width:340px;height:512px;">
+        <div class="panel-header" id="panelDragHandle">
+          <div class="panel-head-left">
+            <span class="panel-dot" id="panelDot"></span>
+            <span id="panelTitleText">chi3d</span>
+            <span class="panel-sub" id="panelSubText" style="display:none;"></span>
+          </div>
+          <div class="panel-head-btns">
+            <button class="head-mini" id="btnHeadCollapse" title="折叠/展开">–</button>
+            <button class="head-mini" id="btnHeadReload" title="重载插件面板">↻</button>
+          </div>
+        </div>
+        <iframe id="studioFrame" src="/plugin/ui/studio.html?preview=1"></iframe>
+      </section>
+    </main>
+  </div>
+
+  <div class="host-toast" id="hostToast"></div>
+
+  <script>
+    const STORE_PREFIX = "chi3d_preview_store_";
+    const THEMES = {
+      dark: {
+        "--rv-bg": "#1f2429",
+        "--rv-panel": "#282e35",
+        "--rv-panel-hi": "#323942",
+        "--rv-text": "#eceae6",
+        "--rv-sub-text": "#9fa8b2",
+        "--rv-accent": "#7299b8",
+        "--rv-accent-hi": "#8bb2d1",
+        "--rv-on-accent": "#ffffff",
+        "--rv-hairline": "rgba(255, 255, 255, 0.1)",
+        "--rv-warning": "#d4a36a",
+        "--rv-error": "#c97b7a",
+        "--rv-radius-card": "10px"
+      },
+      purple: {
+        "--rv-bg": "#16171d",
+        "--rv-panel": "#1c1d24",
+        "--rv-panel-hi": "#282a34",
+        "--rv-text": "#ecebf2",
+        "--rv-sub-text": "#9b9dad",
+        "--rv-accent": "#a6a8f5",
+        "--rv-accent-hi": "#babcf9",
+        "--rv-on-accent": "#16171d",
+        "--rv-hairline": "rgba(255, 255, 255, 0.11)",
+        "--rv-warning": "#d8a86a",
+        "--rv-error": "#d47b82",
+        "--rv-radius-card": "10px"
+      },
+      light: {
+        "--rv-bg": "#f3f4f6",
+        "--rv-panel": "#ffffff",
+        "--rv-panel-hi": "#e9edf2",
+        "--rv-text": "#1f242a",
+        "--rv-sub-text": "#626e7a",
+        "--rv-accent": "#527c9e",
+        "--rv-accent-hi": "#6993b5",
+        "--rv-on-accent": "#ffffff",
+        "--rv-hairline": "rgba(15, 23, 42, 0.1)",
+        "--rv-warning": "#c78b45",
+        "--rv-error": "#c25b5a",
+        "--rv-radius-card": "10px"
+      }
+    };
+
+    let currentTheme = "dark";
+    let simDoc = { width: 1200, height: 1600, name: "预览草稿.rev" };
+    let simSupportsStampImage = true;
+    let simLayers = [{ name: "背景层", opacity: 1, colorLabel: 0, pixels: null }];
+    let panelBounds = { width: 340, height: 480, collapsed: false };
+    const saveJobs = new Map();
+    const listeners = new Map();
+
+    const simCanvas = document.getElementById("simCanvas");
+    const simCtx = simCanvas.getContext("2d");
+    const floatingPanel = document.getElementById("floatingPanel");
+    const studioFrame = document.getElementById("studioFrame");
+    const transformBox = document.getElementById("transformBox");
+
+    let hostToastTimer = null;
+    function showHostToast(msg) {
+      const el = document.getElementById("hostToast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(hostToastTimer);
+      hostToastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function applyPanelBounds(next, instant = false) {
+      if (typeof next.width === "number") panelBounds.width = Math.max(120, Math.min(560, Math.round(next.width)));
+      if (typeof next.height === "number") panelBounds.height = Math.max(96, Math.min(640, Math.round(next.height)));
+      if (typeof next.collapsed === "boolean") panelBounds.collapsed = next.collapsed;
+
+      // Anchor panel to explicit left/top on first live resize so expanding grows rightward/downward cleanly
+      if (instant && (!floatingPanel.style.left || floatingPanel.style.left === "auto")) {
+        const rect = floatingPanel.getBoundingClientRect();
+        const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+        floatingPanel.style.left = Math.max(0, rect.left - stageRect.left) + "px";
+        floatingPanel.style.top = Math.max(0, rect.top - stageRect.top) + "px";
+        floatingPanel.style.right = "auto";
+      }
+
+      floatingPanel.classList.toggle("resizing-live", !!instant);
+      floatingPanel.classList.toggle("collapsed", panelBounds.collapsed);
+      floatingPanel.style.width = panelBounds.width + "px";
+      floatingPanel.style.height = (panelBounds.height + 32) + "px";
+
+      // Keep panel within preview stage bounds
+      const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+      if (floatingPanel.style.left && floatingPanel.style.left !== "auto") {
+        const curLeft = parseFloat(floatingPanel.style.left) || 0;
+        const maxLeft = Math.max(0, stageRect.width - panelBounds.width - 8);
+        if (curLeft > maxLeft) floatingPanel.style.left = maxLeft + "px";
+      }
+    }
+
+    function emitHostEvent(event, payload) {
+      const set = listeners.get(event);
+      if (set) {
+        set.forEach((fn) => {
+          try { fn(payload); } catch (_) {}
+        });
+      }
+    }
+
+    function renderSimCanvas() {
+      simCanvas.width = simDoc.width;
+      simCanvas.height = simDoc.height;
+      simCtx.clearRect(0, 0, simDoc.width, simDoc.height);
+
+      for (const layer of simLayers) {
+        if (!layer.canvas) continue;
+        simCtx.save();
+        simCtx.globalAlpha = layer.opacity;
+        simCtx.drawImage(layer.canvas, 0, 0);
+        simCtx.restore();
+      }
+      const mp = (simDoc.width * simDoc.height / 1e6).toFixed(2);
+      document.getElementById("docInfoText").textContent =
+        `模拟画布：${simDoc.width} × ${simDoc.height} px (${mp}M px)`;
+      document.getElementById("layerInfoText").textContent =
+        `图层数：${simLayers.length}（当前：${simLayers[simLayers.length - 1].name}）`;
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    // Exact ReveriePaint PluginWebViewWidgets.kt injected stylesheet for 1:1 host parity
+    const HOST_WIDGET_CSS = `
+      :where(button, select, input, textarea) {
+        font-family: inherit;
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      :where(button, input[type="button"], input[type="submit"], input[type="reset"]) {
+        min-height: 30px;
+        padding: 5px 12px;
+        border-radius: var(--rv-radius-card, 10px);
+        border: 1px solid var(--rv-hairline);
+        background: var(--rv-panel-hi);
+        color: var(--rv-text);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: transform 100ms ease, background-color 140ms ease, border-color 140ms ease;
+      }
+      :where(button, input[type="button"], input[type="submit"], input[type="reset"])[data-rv-pressing="1"] {
+        transform: scale(0.97);
+        border-color: var(--rv-accent);
+      }
+      :where(input[type="range"]) {
+        -webkit-appearance: none;
+        appearance: none;
+        height: 22px;
+        background: transparent;
+        cursor: pointer;
+        vertical-align: middle;
+      }
+      :where(input[type="range"])::-webkit-slider-runnable-track {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--rv-hairline);
+      }
+      :where(input[type="range"])::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: -5px;
+        border-radius: 999px;
+        background: var(--rv-on-accent);
+        border: 2px solid var(--rv-accent);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+      }
+      :where(input[type="text"], input:not([type]), textarea) {
+        padding: 6px 10px;
+        border-radius: var(--rv-radius-card, 10px);
+        border: 1px solid var(--rv-hairline);
+        background: var(--rv-panel-hi);
+        color: var(--rv-text);
+        font-size: 13px;
+      }
+    `;
+
+    window.__REVERIE_APPLY_THEME__ = function (targetDoc) {
+      if (!targetDoc || !targetDoc.documentElement) return;
+      if (targetDoc.head && !targetDoc.getElementById("__reverie_widget_styles")) {
+        const st = targetDoc.createElement("style");
+        st.id = "__reverie_widget_styles";
+        st.textContent = HOST_WIDGET_CSS;
+        targetDoc.head.insertBefore(st, targetDoc.head.firstChild);
+      }
+      const vars = THEMES[currentTheme] || THEMES.dark;
+      for (const [k, v] of Object.entries(vars)) {
+        targetDoc.documentElement.style.setProperty(k, v);
+      }
+    };
+
+    window.__REVERIE_MOCK__ = {
+      on(event, fn) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event).add(fn);
+      },
+      off(event, fn) {
+        if (listeners.has(event)) listeners.get(event).delete(fn);
+      },
+      closePanel() {
+        applyPanelBounds({ collapsed: true });
+      },
+      async invokeAsync(method, args = {}) {
+        switch (method) {
+          case "store.get": {
+            const val = localStorage.getItem(STORE_PREFIX + args.key);
+            return val === null ? { ok: true, value: { value: null } } : { ok: true, value: { value: val } };
+          }
+          case "store.set": {
+            localStorage.setItem(STORE_PREFIX + args.key, String(args.value || ""));
+            return { ok: true };
+          }
+          case "panel.setBounds": {
+            applyPanelBounds(args, !args.persist);
+            return {
+              ok: true,
+              value: {
+                id: args.id || "studio",
+                open: true,
+                collapsed: panelBounds.collapsed,
+                width: panelBounds.width,
+                height: panelBounds.height
+              }
+            };
+          }
+          case "panel.getBounds": {
+            const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+            const rect = floatingPanel.getBoundingClientRect();
+            return {
+              ok: true,
+              value: {
+                id: args.id || "studio",
+                open: true,
+                collapsed: panelBounds.collapsed,
+                width: panelBounds.width,
+                height: panelBounds.height,
+                x: Math.round(rect.left - stageRect.left),
+                y: Math.round(rect.top - stageRect.top),
+                viewportWidth: Math.round(stageRect.width),
+                viewportHeight: Math.round(stageRect.height)
+              }
+            };
+          }
+          case "panel.setStatus": {
+            if (args.text) document.getElementById("panelTitleText").textContent = args.text;
+            const subEl = document.getElementById("panelSubText");
+            const subText = typeof args.subText === "string" ? args.subText.trim() : "";
+            subEl.textContent = subText;
+            subEl.style.display = subText ? "" : "none";
+            if (args.color) document.getElementById("panelDot").style.background = args.color;
+            return { ok: true };
+          }
+          case "document.info": {
+            return {
+              ok: true,
+              value: {
+                width: simDoc.width,
+                height: simDoc.height,
+                name: simDoc.name,
+                layerCount: simLayers.length
+              }
+            };
+          }
+          case "layers.stampImage": {
+            if (!simSupportsStampImage) {
+              return { ok: false, error: "unknown method: layers.stampImage" };
+            }
+            const parseCoord = (key) => {
+              if (args[key] === undefined || args[key] === null) return { val: 0 };
+              if (typeof args[key] !== "number") return { err: `${key} must be a number` };
+              if (!Number.isFinite(args[key]) || !Number.isInteger(args[key])) return { err: `${key} must be a finite integer` };
+              return { val: args[key] };
+            };
+            const rx = parseCoord("x");
+            if (rx.err) return { ok: false, error: rx.err };
+            const ry = parseCoord("y");
+            if (ry.err) return { ok: false, error: ry.err };
+
+            const idx = (args.index === undefined || args.index === null) ? simLayers.length - 1 : args.index;
+            if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0 || idx >= simLayers.length) {
+              return { ok: false, error: "layer index out of range" };
+            }
+            const layer = simLayers[idx];
+            if (!layer || !layer.canvas) {
+              return { ok: false, error: "layer not editable by engine (group/background/locked/adjustment)" };
+            }
+            if (typeof args.data !== "string" || !args.data) {
+              return { ok: false, error: "provide exactly one of data (base64 PNG/WebP) or workspace" };
+            }
+            const bytes = base64ToBytes(args.data);
+            const isPng = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
+            const isWebp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+            if (!isPng && !isWebp) {
+              return { ok: false, error: "image must be PNG or WebP" };
+            }
+            const mime = isPng ? "image/png" : "image/webp";
+            const img = await new Promise((resolve, reject) => {
+              const el = new Image();
+              el.onload = () => resolve(el);
+              el.onerror = () => reject(new Error("cannot decode PNG/WebP image"));
+              el.src = `data:${mime};base64,${args.data}`;
+            }).catch((e) => ({ _err: e.message }));
+            if (img._err) return { ok: false, error: img._err };
+            if (img.width <= 0 || img.height <= 0 || img.width > 2048 || img.height > 2048) {
+              return { ok: false, error: `image too large (${img.width}x${img.height}, max 2048x2048)` };
+            }
+            if (!(rx.val < simDoc.width && ry.val < simDoc.height && rx.val + img.width > 0 && ry.val + img.height > 0)) {
+              return { ok: false, error: "image is outside the canvas" };
+            }
+            const lctx = layer.canvas.getContext("2d");
+            lctx.drawImage(img, rx.val, ry.val);
+            renderSimCanvas();
+            return { ok: true, value: { index: idx, x: rx.val, y: ry.val, width: img.width, height: img.height } };
+          }
+          case "layers.remove": {
+            const idx = Number(args.index);
+            if (!Number.isInteger(idx) || idx <= 0 || idx >= simLayers.length) {
+              return { ok: false, error: "cannot remove layer" };
+            }
+            simLayers.splice(idx, 1);
+            renderSimCanvas();
+            return { ok: true };
+          }
+          case "layers.create": {
+            const off = document.createElement("canvas");
+            off.width = simDoc.width;
+            off.height = simDoc.height;
+            const idx = simLayers.length;
+            simLayers.push({
+              name: args.name || "chi3d 参考",
+              opacity: 1,
+              colorLabel: 0,
+              canvas: off
+            });
+            transformBox.classList.remove("show");
+            renderSimCanvas();
+            return { ok: true, value: { index: idx } };
+          }
+          case "pixels.write": {
+            const layer = simLayers[args.index];
+            if (!layer || !layer.canvas) return { ok: false, error: "invalid layer index" };
+            const w = Number(args.width) || 0;
+            const h = Number(args.height) || 0;
+            const x = Number(args.x) || 0;
+            const y = Number(args.y) || 0;
+            const premul = base64ToBytes(args.data || "");
+            const imgData = new ImageData(w, h);
+            const dst = imgData.data;
+            // Un-premultiply for HTML Canvas display
+            for (let i = 0; i < premul.length; i += 4) {
+              const a = premul[i + 3];
+              if (a === 0) {
+                dst[i] = dst[i + 1] = dst[i + 2] = dst[i + 3] = 0;
+              } else if (a === 255) {
+                dst[i] = premul[i];
+                dst[i + 1] = premul[i + 1];
+                dst[i + 2] = premul[i + 2];
+                dst[i + 3] = 255;
+              } else {
+                dst[i] = Math.min(255, Math.round((premul[i] * 255) / a));
+                dst[i + 1] = Math.min(255, Math.round((premul[i + 1] * 255) / a));
+                dst[i + 2] = Math.min(255, Math.round((premul[i + 2] * 255) / a));
+                dst[i + 3] = a;
+              }
+            }
+            const lctx = layer.canvas.getContext("2d");
+            lctx.putImageData(imgData, x, y);
+            renderSimCanvas();
+            return { ok: true };
+          }
+          case "layers.setOpacity": {
+            const layer = simLayers[args.index];
+            if (layer) {
+              layer.opacity = Math.max(0, Math.min(1, Number(args.opacity) || 1));
+              renderSimCanvas();
+            }
+            return { ok: true };
+          }
+          case "layers.setColorLabel": {
+            const layer = simLayers[args.index];
+            if (layer) layer.colorLabel = args.label || 0;
+            return { ok: true };
+          }
+          case "tool.select": {
+            if (args.tool === "transform") {
+              transformBox.classList.add("show");
+            }
+            return { ok: true };
+          }
+          case "file.pick": {
+            const jobId = "pick_" + Date.now();
+            const inp = document.createElement("input");
+            inp.type = "file";
+            inp.accept = ".glb,.vrm,.obj";
+            inp.onchange = async () => {
+              const f = inp.files && inp.files[0];
+              if (!f) {
+                saveJobs.set(jobId, { state: "cancelled" });
+                return;
+              }
+              const buf = new Uint8Array(await f.arrayBuffer());
+              let bin = "";
+              for (let i = 0; i < buf.length; i += 16384) {
+                bin += String.fromCharCode.apply(null, buf.subarray(i, Math.min(i + 16384, buf.length)));
+              }
+              saveJobs.set(jobId, { state: "done", name: f.name, data: btoa(bin) });
+            };
+            inp.oncancel = () => saveJobs.set(jobId, { state: "cancelled" });
+            inp.click();
+            return { ok: true, value: { jobId } };
+          }
+          case "file.save": {
+            const jobId = "job_" + Date.now();
+            const a = document.createElement("a");
+            a.href = "data:" + (args.mimeType || "image/png") + ";base64," + (args.data || "");
+            a.download = args.name || "chi3d_export.png";
+            a.click();
+            saveJobs.set(jobId, { state: "done" });
+            return { ok: true, value: { jobId, name: a.download } };
+          }
+          case "file.read": {
+            const job = saveJobs.get(args.jobId) || { state: "done" };
+            return { ok: true, value: job };
+          }
+          case "ui.toast": {
+            if (args.message) showHostToast(args.message);
+            return { ok: true };
+          }
+          default:
+            return { ok: false, error: "mock: unhandled method " + method };
+        }
+      }
+    };
+
+    // Canvas size buttons
+    document.querySelectorAll("#docSizeGroup .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#docSizeGroup .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        simDoc.width = Number(btn.dataset.w);
+        simDoc.height = Number(btn.dataset.h);
+        simLayers = [{ name: "背景层", opacity: 1, colorLabel: 0, canvas: null }];
+        transformBox.classList.remove("show");
+        renderSimCanvas();
+        emitHostEvent("canvas.resized", { width: simDoc.width, height: simDoc.height });
+      });
+    });
+
+    // Stamp API mode toggle (ReveriePaint #316 stampImage vs legacy 4M-cap host)
+    document.querySelectorAll("#stampApiGroup .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#stampApiGroup .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        simSupportsStampImage = btn.dataset.stampApi === "on";
+        studioFrame.contentWindow.location.reload();
+        showHostToast(simSupportsStampImage ? "模拟新版宿主：已启用 layers.stampImage" : "模拟旧版宿主：4M 像素限制");
+      });
+    });
+
+    // Theme switcher
+    document.querySelectorAll("#themeGroup .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#themeGroup .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentTheme = btn.dataset.theme;
+        document.body.classList.toggle("light", currentTheme === "light");
+        if (studioFrame.contentDocument) {
+          window.__REVERIE_APPLY_THEME__(studioFrame.contentDocument);
+          studioFrame.contentWindow.dispatchEvent(new CustomEvent("reverie-theme-change"));
+        }
+      });
+    });
+
+    document.getElementById("btnClearCanvas").addEventListener("click", () => {
+      simLayers = [{ name: "背景层", opacity: 1, colorLabel: 0, canvas: null }];
+      transformBox.classList.remove("show");
+      renderSimCanvas();
+      showHostToast("已清空模拟画布落图");
+    });
+
+    function toggleCollapse() {
+      applyPanelBounds({ collapsed: !panelBounds.collapsed });
+    }
+    document.getElementById("btnToggleCollapse").addEventListener("click", toggleCollapse);
+    document.getElementById("btnHeadCollapse").addEventListener("click", toggleCollapse);
+    document.getElementById("btnHeadReload").addEventListener("click", () => {
+      studioFrame.contentWindow.location.reload();
+    });
+
+    document.getElementById("btnResetStore").addEventListener("click", () => {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith(STORE_PREFIX))
+        .forEach((k) => localStorage.removeItem(k));
+      applyPanelBounds({ width: 340, height: 480, collapsed: false });
+      studioFrame.contentWindow.location.reload();
+      showHostToast("已清除本地缓存状态并重载面板");
+    });
+
+    // Make floating panel draggable
+    const dragHandle = document.getElementById("panelDragHandle");
+    let dragState = null;
+    dragHandle.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      const rect = floatingPanel.getBoundingClientRect();
+      const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+      dragState = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origLeft: rect.left - stageRect.left,
+        origTop: rect.top - stageRect.top
+      };
+      dragHandle.setPointerCapture(e.pointerId);
+    });
+    dragHandle.addEventListener("pointermove", (e) => {
+      if (!dragState) return;
+      const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+      const maxX = Math.max(0, stageRect.width - floatingPanel.offsetWidth);
+      const maxY = Math.max(0, stageRect.height - floatingPanel.offsetHeight);
+      const nextLeft = Math.max(0, Math.min(maxX, dragState.origLeft + (e.clientX - dragState.startX)));
+      const nextTop = Math.max(0, Math.min(maxY, dragState.origTop + (e.clientY - dragState.startY)));
+      floatingPanel.style.right = "auto";
+      floatingPanel.style.left = nextLeft + "px";
+      floatingPanel.style.top = nextTop + "px";
+    });
+    dragHandle.addEventListener("pointerup", () => { dragState = null; });
+    dragHandle.addEventListener("pointercancel", () => { dragState = null; });
+
+    renderSimCanvas();
+  </script>
+</body>
+</html>

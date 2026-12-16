@@ -1,0 +1,6 @@
+dist/
+*.revplugin
+.DS_Store
+node_modules/
+benchmark_assets/
+HANDOFF.md

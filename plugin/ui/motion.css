@@ -1,0 +1,423 @@
+/* chi3d (xnye.chi3d) - GPU-Composited 2D UI Motion Layer
+ * Strictly compositor-only (transform / opacity) + declarative [data-glider] pills.
+ */
+
+:root {
+  --m-ease-expo: cubic-bezier(0.08, 0.94, 0.16, 1);
+  --m-ease-snappy: cubic-bezier(0.1, 0.96, 0.2, 1);
+  --m-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --m-ease-press: cubic-bezier(0.2, 1, 0.35, 1);
+
+  --m-dur-press: 80ms;
+  --m-dur-fast: 200ms;
+  --m-dur-mid: 340ms;
+  --m-dur-sheet: 360ms;
+}
+
+/* Clip horizontal slide transitions without turning blocks into nested scroll containers */
+.sheet-pane,
+.pose-body,
+.sub-pane,
+.cloth-sub-pane,
+.stamp-body,
+.mannequin-cfg,
+.cloth-cfg,
+.pose-grid,
+.saved-list,
+.slider-stack {
+  overflow-x: clip;
+}
+
+/* Suppress initial layout transition flash before first paint */
+body:not(.motion-ready) *,
+body:not(.motion-ready) *::before,
+body:not(.motion-ready) *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
+/* ============================================================
+   1. INSPECTOR DRAWER COLLAPSE / EXPAND (GPU Transform Only)
+   ============================================================ */
+
+.inspector {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  visibility: visible;
+  transition:
+    transform var(--m-dur-sheet) var(--m-ease-expo),
+    opacity 240ms var(--m-ease-expo),
+    visibility 0s linear 0s;
+}
+
+body.drawer-collapsed .inspector {
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 100%, 0);
+  pointer-events: none;
+  transition:
+    transform var(--m-dur-sheet) var(--m-ease-expo),
+    opacity 200ms var(--m-ease-exit),
+    visibility 0s linear var(--m-dur-sheet);
+}
+
+.hud-bottom {
+  transition: transform var(--m-dur-sheet) var(--m-ease-expo);
+}
+
+body.ref-mode .inspector {
+  display: none !important;
+  transition: none !important;
+}
+
+body.ref-mode .hud-bottom {
+  transition: none !important;
+}
+
+.hud-collapse-btn svg {
+  transition: transform var(--m-dur-sheet) var(--m-ease-expo);
+}
+
+/* ============================================================
+   2. ACTIVE JOINT FLOATING PILL
+   ============================================================ */
+
+.hud-joint-bar {
+  display: inline-flex !important;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform-origin: center top;
+  transform: translate3d(-50%, -10px, 0) scale(0.9);
+  transition:
+    transform 170ms var(--m-ease-exit),
+    opacity 150ms var(--m-ease-exit),
+    visibility 0s linear 170ms;
+}
+
+.hud-joint-bar.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  transition:
+    transform 340ms var(--m-ease-expo),
+    opacity 220ms var(--m-ease-expo),
+    visibility 0s linear 0s;
+}
+
+body.ref-mode .hud-joint-bar {
+  display: none !important;
+  transition: none !important;
+}
+
+/* ============================================================
+   3. UNIFIED DECLARATIVE GLIDERS ([data-glider="accent|soft|underline"])
+   ============================================================ */
+
+.has-glider {
+  position: relative;
+  isolation: isolate;
+}
+
+.has-glider > :not(.seg-glider) {
+  position: relative;
+  z-index: 1;
+}
+
+.seg-glider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  width: var(--gw, 0px);
+  height: var(--gh, 0px);
+  transform: translate3d(var(--gx, 0px), var(--gy, 0px), 0);
+  opacity: var(--go, 1);
+  transition: opacity 200ms var(--m-ease-expo);
+}
+
+.seg-glider.no-anim {
+  transition: none !important;
+}
+
+/* Tier A: Solid Accent Pill (All .seg controls) */
+[data-glider="accent"].has-glider > .seg-glider {
+  border-radius: var(--r-sm);
+  background: var(--c-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+[data-glider="accent"].has-glider > .active {
+  background: transparent;
+}
+
+/* Tier B: Soft Accent Pill (Dock Tabs & Category Filter Strips) */
+[data-glider="soft"].has-glider > .seg-glider {
+  border-radius: var(--r-sm);
+  background: var(--c-accent-soft);
+}
+
+#dockTabs[data-glider="soft"].has-glider > .seg-glider {
+  border-radius: var(--r-md);
+}
+
+[data-glider="soft"].has-glider > .active {
+  background: transparent;
+}
+
+body.drawer-collapsed #dockTabs.has-glider > .seg-glider {
+  --go: 0;
+}
+
+/* Tier B2: Clean Bottom Underline Indicator (Top Sub-Tabs) */
+[data-glider="underline"].has-glider > .seg-glider {
+  z-index: 2;
+  background: transparent;
+}
+
+[data-glider="underline"].has-glider > .seg-glider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 16px;
+  height: 2px;
+  transform: translate3d(-50%, 0, 0);
+  border-radius: var(--r-pill);
+  background: var(--c-accent-hi);
+}
+
+body.theme-light [data-glider="underline"].has-glider > .seg-glider::after {
+  background: var(--c-accent);
+}
+
+/* ============================================================
+   4. TACTILE MICRO-INTERACTIONS (Unified Component Set)
+   ============================================================ */
+
+.seg-btn,
+.tile,
+.tab-btn,
+.hud-item,
+.hud-pop-row,
+.hud-help-chip,
+.dock-tab,
+.icon-btn,
+.flat-btn,
+.text-btn,
+.joint-bar-btn,
+.joint-ext-jump,
+.del-btn,
+.pose-morph-toggle,
+.color-dot {
+  transition:
+    transform 220ms var(--m-ease-expo),
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.seg-btn:active,
+.tile:active,
+.tab-btn:active,
+.hud-item:active,
+.hud-pop-row:active,
+.hud-help-chip:active,
+.dock-tab:active,
+.icon-btn:active:not(:disabled),
+.flat-btn:active,
+.text-btn:active:not(:disabled),
+.joint-bar-btn:active,
+.joint-ext-jump:active,
+.del-btn:active,
+.pose-morph-toggle:active {
+  transform: scale(0.94);
+  transition-duration: var(--m-dur-press);
+  transition-timing-function: var(--m-ease-press);
+}
+
+.joint-ext-jump .jump-arrow {
+  display: inline-block;
+  transition: transform 220ms var(--m-ease-expo);
+}
+
+.joint-ext-jump:hover .jump-arrow {
+  transform: translate3d(3px, 0, 0);
+}
+
+.color-dot:hover {
+  transform: scale(1.1);
+}
+
+.color-dot:active {
+  transform: scale(0.88);
+  transition-duration: var(--m-dur-press);
+}
+
+.color-dot.active {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 1.5px var(--c-panel), 0 0 0 3px var(--c-accent);
+}
+
+/* Primary CTA Sheen */
+.cta-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 220ms var(--m-ease-expo),
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.cta-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.22) 50%, transparent 80%);
+  transform: translate3d(-120%, 0, 0);
+  pointer-events: none;
+  transition: transform 440ms var(--m-ease-expo);
+}
+
+.cta-btn:hover:not(:disabled)::after {
+  transform: translate3d(120%, 0, 0);
+}
+
+.cta-btn:active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: var(--m-dur-press);
+}
+
+/* Switch Thumb Glide */
+.switch {
+  transition: background-color 240ms var(--m-ease-expo), border-color 180ms ease;
+}
+
+.switch::after {
+  transform-origin: center;
+  transition:
+    transform 280ms var(--m-ease-expo),
+    background-color 180ms ease;
+}
+
+.switch-row:active .switch:not(.on)::after,
+.hud-pop-row:active .switch:not(.on)::after {
+  transform: translate3d(1px, 0, 0) scaleX(1.2);
+}
+
+.switch-row:active .switch.on::after,
+.hud-pop-row:active .switch.on::after {
+  transform: translate3d(13px, 0, 0) scaleX(1.2);
+}
+
+/* Range Thumb Micro-Scale */
+input[type="range"]::-webkit-slider-thumb {
+  transition: transform 200ms var(--m-ease-expo);
+}
+
+input[type="range"]:hover::-webkit-slider-thumb {
+  transform: scale(1.14);
+}
+
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+
+/* SVG Body Map Nodes */
+.bm-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform 240ms var(--m-ease-expo),
+    fill 150ms ease,
+    stroke 150ms ease;
+}
+
+.bm-node:hover {
+  transform: scale(1.16);
+}
+
+.bm-node.active {
+  transform: scale(1.2);
+}
+
+/* ============================================================
+   5. POSE MORPH TRAY ACCORDION
+   ============================================================ */
+
+.pose-morph-toggle .morph-chev {
+  transition: transform 260ms var(--m-ease-expo);
+}
+
+.pose-morph-body {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 280ms var(--m-ease-expo),
+    margin-top 280ms var(--m-ease-expo),
+    opacity 200ms var(--m-ease-expo),
+    visibility 0s linear 0s;
+}
+
+.pose-morph-grid {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 260ms var(--m-ease-expo),
+    opacity 180ms var(--m-ease-expo);
+}
+
+.pose-morph-tray.collapsed .pose-morph-body {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms var(--m-ease-expo),
+    margin-top 220ms var(--m-ease-expo),
+    opacity 150ms var(--m-ease-exit),
+    visibility 0s linear 220ms;
+}
+
+.pose-morph-tray.collapsed .pose-morph-grid {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+
+.pose-morph-badge {
+  display: inline-block;
+  transform-origin: center;
+}
+
+/* ============================================================
+   6. TOAST & REDUCED MOTION
+   ============================================================ */
+
+.toast {
+  transform: translate3d(-50%, 10px, 0) scale(0.94);
+  transition:
+    opacity 180ms var(--m-ease-exit),
+    transform 200ms var(--m-ease-exit);
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  transition:
+    opacity 240ms var(--m-ease-expo),
+    transform 320ms var(--m-ease-expo);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
