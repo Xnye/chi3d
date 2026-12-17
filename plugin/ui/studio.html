@@ -297,6 +297,25 @@
             <span class="ui-label" id="surfaceStyleLabel">结构</span>
             <div class="seg seg--fill" id="surfaceStyleGrid" data-glider="accent"></div>
           </div>
+          <div class="mannequin-fine-grid" id="mannequinFineRow">
+            <div class="param-row" id="headScaleRow">
+              <div class="param-meta">
+                <span>头部大小</span>
+                <span class="num resettable" id="valHeadScale" title="点击恢复 0%">0%</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:50%;"></span>
+                <input type="range" id="slHeadScale" min="-10" max="10" step="1" value="0">
+              </div>
+            </div>
+            <div class="param-row" id="bodyReliefRow">
+              <div class="param-meta">
+                <span id="lblBodyRelief">骨骼起伏</span>
+                <span class="num resettable" id="valBodyRelief" title="点击恢复默认 65%">65%</span>
+              </div>
+              <input type="range" id="slBodyRelief" min="0" max="100" step="5" value="65">
+            </div>
+          </div>
           <div class="inline-cfg-row" id="detailSideRow" style="display:none;">
             <span class="ui-label" id="detailSideLabel">左右切换</span>
             <div class="seg seg--fill" id="detailSideGrid" data-glider="accent">

@@ -12,6 +12,7 @@ import {
   BODY_TYPE_PRESETS,
   BODY_TYPE_MAP,
   MODEL_STYLES,
+  normalizeStyleId,
   resolveStyle,
   isStyleAllowedForRatio,
   FOCAL_MIN_MM,
@@ -260,8 +261,10 @@ const state = {
   modelId: "mannequin",
   lastPrimitiveId: "cube",
   headRatio: 6.5,
+  headScale: 1.0,
+  bodyRelief: 0.65,
   bodyType: "neutral",
-  surfaceStyle: "smooth",
+  surfaceStyle: "human",
   renderStyle: "clay",
   toonOutline: true,
   cel: normalizeCelConfig(null),
@@ -487,6 +490,8 @@ function buildSnapshot() {
     modelId: persistSavedExt ? "external" : (state.modelId === "external" ? "mannequin" : state.modelId),
     lastExtLibId: persistSavedExt ? activeExt.libId : undefined,
     headRatio: Math.round(state.headRatio * 10) / 10,
+    headScale: Math.round(state.headScale * 100) / 100,
+    bodyRelief: Math.round(state.bodyRelief * 100) / 100,
     bodyType: state.bodyType,
     surfaceStyle: state.surfaceStyle,
     renderStyle: persistSavedExt ? state.renderStyle : (state.renderStyle === "original" ? "clay" : state.renderStyle),
@@ -546,12 +551,18 @@ async function restoreFromStore() {
     } else if (typeof saved.proportionId === "string") {
       state.headRatio = resolveProportion(saved.proportionId).ratio;
     }
+    if (typeof saved.headScale === "number" && Number.isFinite(saved.headScale)) {
+      state.headScale = Math.max(0.90, Math.min(1.10, saved.headScale));
+    }
+    if (typeof saved.bodyRelief === "number" && Number.isFinite(saved.bodyRelief)) {
+      state.bodyRelief = Math.max(0, Math.min(1, saved.bodyRelief));
+    }
     if (saved.bodyType && BODY_TYPE_MAP[saved.bodyType]) {
       state.bodyType = saved.bodyType;
     }
-    if (typeof saved.surfaceStyle === "string" && MODEL_STYLES.some((s) => s.id === saved.surfaceStyle)) {
-      state.surfaceStyle = saved.surfaceStyle;
-      if (!isStyleAllowedForRatio(state.surfaceStyle, state.headRatio)) state.surfaceStyle = "smooth";
+    if (typeof saved.surfaceStyle === "string") {
+      state.surfaceStyle = normalizeStyleId(saved.surfaceStyle);
+      if (!isStyleAllowedForRatio(state.surfaceStyle, state.headRatio)) state.surfaceStyle = "human";
     }
     if (saved.renderStyle === "clay" || saved.renderStyle === "toon" || saved.renderStyle === "cel" || saved.renderStyle === "wireframe") {
       state.renderStyle = saved.renderStyle;
@@ -626,6 +637,8 @@ async function restoreFromStore() {
 
     scene.setMannequinConfig({
       headRatio: state.headRatio,
+      headScale: state.headScale,
+      bodyRelief: state.bodyRelief,
       bodyType: state.bodyType,
       surfaceStyle: state.surfaceStyle
     }, false);
@@ -2773,13 +2786,13 @@ function renderPrimitiveConfig() {
   }
 }
 
-/** Falls back to the smooth style when the current style does not suit `ratio`. */
+/** Falls back to the human style when the current style does not suit `ratio`. */
 function fitStyleToRatio(ratio) {
   if (isStyleAllowedForRatio(state.surfaceStyle, ratio)) return false;
   const prev = MODEL_STYLES.find((s) => s.id === state.surfaceStyle);
-  state.surfaceStyle = "smooth";
-  scene.setMannequinConfig({ surfaceStyle: "smooth" }, false);
-  showToast(`${prev ? prev.name : "该风格"}不适合这个头身比，已切回光滑素体`);
+  state.surfaceStyle = "human";
+  scene.setMannequinConfig({ surfaceStyle: "human" }, false);
+  showToast(`${prev ? prev.name : "该风格"}不适合这个头身比，已切回仿真人体`);
   return true;
 }
 
@@ -2936,6 +2949,33 @@ function renderMannequinConfig() {
         const active = btn.dataset.surfaceStyle === "planar" ? isFlat : !isFlat;
         btn.classList.toggle("active", active);
       });
+    }
+  }
+
+  // Head size fine-tune & skeletal/muscle surface relief sliders
+  const fineRow = document.getElementById("mannequinFineRow");
+  const reliefRow = document.getElementById("bodyReliefRow");
+  const lblRelief = document.getElementById("lblBodyRelief");
+  const slHeadScale = document.getElementById("slHeadScale");
+  const valHeadScale = document.getElementById("valHeadScale");
+  const slBodyRelief = document.getElementById("slBodyRelief");
+  const valBodyRelief = document.getElementById("valBodyRelief");
+  if (fineRow) {
+    fineRow.style.display = isMannequin ? "grid" : "none";
+    if (isMannequin) {
+      const styleDef = resolveStyle(state.surfaceStyle);
+      const showRelief = Boolean(styleDef.human || styleDef.muscle);
+      if (reliefRow) reliefRow.style.display = showRelief ? "flex" : "none";
+      fineRow.classList.toggle("single-col", !showRelief);
+      if (lblRelief) lblRelief.textContent = styleDef.muscle ? "肌肉起伏" : "骨骼起伏";
+      const headPct = Math.round((state.headScale - 1.0) * 100);
+      if (slHeadScale) slHeadScale.value = String(headPct);
+      if (valHeadScale) {
+        valHeadScale.textContent = headPct > 0 ? `+${headPct}%` : `${headPct}%`;
+      }
+      const rPct = Math.round(state.bodyRelief * 100);
+      if (slBodyRelief) slBodyRelief.value = String(rPct);
+      if (valBodyRelief) valBodyRelief.textContent = `${rPct}%`;
     }
   }
 }
@@ -4076,6 +4116,105 @@ slHeadRatioEl.addEventListener("change", () => {
   pushHostStatus();
   scheduleSaveState();
 });
+
+// Head size fine-tune slider (-10% ~ +10%, rAF-coalesced rebuild)
+const slHeadScaleEl = document.getElementById("slHeadScale");
+const valHeadScaleEl = document.getElementById("valHeadScale");
+let headScaleRaf = 0;
+let pendingHeadScale = null;
+
+function flushHeadScaleUpdate() {
+  headScaleRaf = 0;
+  if (pendingHeadScale === null) return;
+  const hs = pendingHeadScale;
+  pendingHeadScale = null;
+  state.headScale = hs;
+  scene.setMannequinConfig({ headScale: hs }, false);
+  scene.setPose(state.pose);
+  scene.setSelectedJoint(state.selectedJointId);
+  renderMannequinConfig();
+}
+
+if (slHeadScaleEl) {
+  slHeadScaleEl.addEventListener("input", () => {
+    const pct = Math.max(-10, Math.min(10, Math.round(Number(slHeadScaleEl.value) || 0)));
+    pendingHeadScale = Math.round((1 + pct / 100) * 100) / 100;
+    if (!headScaleRaf) headScaleRaf = requestAnimationFrame(flushHeadScaleUpdate);
+  });
+  slHeadScaleEl.addEventListener("change", () => {
+    if (headScaleRaf) {
+      cancelAnimationFrame(headScaleRaf);
+      flushHeadScaleUpdate();
+    }
+    scheduleSaveState();
+  });
+  slHeadScaleEl.addEventListener("dblclick", () => {
+    state.headScale = 1.0;
+    scene.setMannequinConfig({ headScale: 1.0 }, false);
+    scene.setPose(state.pose);
+    renderMannequinConfig();
+    scheduleSaveState();
+  });
+}
+if (valHeadScaleEl) {
+  valHeadScaleEl.addEventListener("click", () => {
+    if (Math.abs(state.headScale - 1.0) < 0.005) return;
+    state.headScale = 1.0;
+    scene.setMannequinConfig({ headScale: 1.0 }, false);
+    scene.setPose(state.pose);
+    renderMannequinConfig();
+    scheduleSaveState();
+  });
+}
+
+// Skeletal / muscle surface relief slider (0% ~ 100%, rAF-coalesced rebuild)
+const slBodyReliefEl = document.getElementById("slBodyRelief");
+const valBodyReliefEl = document.getElementById("valBodyRelief");
+let bodyReliefRaf = 0;
+let pendingBodyRelief = null;
+
+function flushBodyReliefUpdate() {
+  bodyReliefRaf = 0;
+  if (pendingBodyRelief === null) return;
+  const br = pendingBodyRelief;
+  pendingBodyRelief = null;
+  state.bodyRelief = br;
+  scene.setMannequinConfig({ bodyRelief: br }, false);
+  scene.setPose(state.pose);
+  scene.setSelectedJoint(state.selectedJointId);
+  renderMannequinConfig();
+}
+
+if (slBodyReliefEl) {
+  slBodyReliefEl.addEventListener("input", () => {
+    pendingBodyRelief = Math.max(0, Math.min(1, Number(slBodyReliefEl.value) / 100));
+    if (!bodyReliefRaf) bodyReliefRaf = requestAnimationFrame(flushBodyReliefUpdate);
+  });
+  slBodyReliefEl.addEventListener("change", () => {
+    if (bodyReliefRaf) {
+      cancelAnimationFrame(bodyReliefRaf);
+      flushBodyReliefUpdate();
+    }
+    scheduleSaveState();
+  });
+  slBodyReliefEl.addEventListener("dblclick", () => {
+    state.bodyRelief = 0.65;
+    scene.setMannequinConfig({ bodyRelief: 0.65 }, false);
+    scene.setPose(state.pose);
+    renderMannequinConfig();
+    scheduleSaveState();
+  });
+}
+if (valBodyReliefEl) {
+  valBodyReliefEl.addEventListener("click", () => {
+    if (Math.abs(state.bodyRelief - 0.65) < 0.01) return;
+    state.bodyRelief = 0.65;
+    scene.setMannequinConfig({ bodyRelief: 0.65 }, false);
+    scene.setPose(state.pose);
+    renderMannequinConfig();
+    scheduleSaveState();
+  });
+}
 
 // Continuous logarithmic focal length slider (12mm ~ 300mm) + animated reset to 50mm
 const slFocalEl = document.getElementById("slFocal");

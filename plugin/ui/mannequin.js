@@ -12,8 +12,10 @@ import {
   addUpperArmAnatomy,
   addForearmAnatomy,
   addThighAnatomy,
-  addShinAnatomy
+  addShinAnatomy,
+  createDynamicMuscleRig
 } from "./anatomy.js";
+import { buildSeamlessHumanRig, computeHumanRigLayout } from "./human.js";
 
 const DEG2RAD = Math.PI / 180;
 
@@ -223,27 +225,36 @@ for (const b of BODY_TYPE_PRESETS) BODY_TYPE_MAP[b.id] = b;
  * minRatio/maxRatio: head-to-body range in which the style stays natural-looking.
  */
 export const MODEL_STYLES = [
-  { id: "smooth", name: "光滑素体", short: "素体", desc: "圆润通用，类 Body-kun",
-    flat: false, powMin: 0, jointMul: 1.0, limbR: 1.0, capsule: 0, jointSegs: [16, 12], minRatio: 0, maxRatio: 99 },
-  { id: "planar", name: "解剖块面", short: "块面", desc: "平面切割，利于看明暗结构",
+  { id: "human", name: "仿真人体", short: "人体", desc: "无缝连续蒙皮人体，自然关节过渡与可调骨骼起伏",
+    flat: false, human: true, powMin: 0, jointMul: 0.92, limbR: 1.0, capsule: 0, jointSegs: [16, 12], minRatio: 0, maxRatio: 99 },
+  { id: "planar", name: "解剖块面", short: "块面", desc: "平面切割，利于看三大面明暗结构",
     flat: true, powMin: 0, jointMul: 1.0, limbR: 1.0, capsule: 0, jointSegs: [10, 7], minRatio: 0, maxRatio: 99 },
-  { id: "puppet", name: "木偶人", short: "木偶", desc: "均匀胶囊肢体＋外露球关节，摆大动作最直观",
-    flat: false, powMin: 0, jointMul: 1.32, limbR: 1.0, capsule: 0.78, jointSegs: [16, 12], minRatio: 0, maxRatio: 99 },
-  { id: "blocky", name: "几何积木", short: "积木", desc: "方块与圆角柱体，练透视与体块",
-    flat: true, powMin: 6, jointMul: 1.10, limbR: 1.0, capsule: 0.4, jointSegs: [8, 5], segs: [16, 8], minRatio: 0, maxRatio: 99 },
-  { id: "skeleton", name: "骨架纤细", short: "骨架", desc: "纤细肢体＋醒目关节，检查比例与动作线",
-    flat: false, powMin: 0, jointMul: 1.22, limbR: 0.62, capsule: 0.55, jointSegs: [14, 10], minRatio: 4.5, maxRatio: 99 },
-  { id: "muscle", name: "肌肉解剖", short: "肌肉", desc: "艺用解剖肌肉与骨点复刻，写实人体绘画参考",
-    flat: false, powMin: 0, jointMul: 0.94, limbR: 1.0, capsule: 0, jointSegs: [16, 12], muscle: true, minRatio: 6.0, maxRatio: 99 }
+  { id: "smooth", name: "关节人偶", short: "人偶", desc: "球关节人偶素体，摆动作直观清晰",
+    flat: false, powMin: 0, jointMul: 1.06, limbR: 1.0, capsule: 0, jointSegs: [16, 12], minRatio: 0, maxRatio: 99 },
+  { id: "muscle", name: "动态肌肉", short: "肌肉", desc: "艺用解剖肌肉与骨点，随姿态实时拉伸与收缩鼓起",
+    flat: false, powMin: 0, jointMul: 0.94, limbR: 1.0, capsule: 0, jointSegs: [16, 12], muscle: true, minRatio: 5.2, maxRatio: 99 }
 ];
+
+const LEGACY_STYLE_ALIAS = {
+  puppet: "smooth",
+  skeleton: "smooth",
+  blocky: "planar"
+};
 
 export const MODEL_STYLE_MAP = Object.create(null);
 for (const s of MODEL_STYLES) MODEL_STYLE_MAP[s.id] = s;
 // Backward-compatible alias (legacy imports).
 export const SURFACE_STYLES = MODEL_STYLES;
 
+export function normalizeStyleId(id) {
+  if (typeof id !== "string") return "human";
+  if (MODEL_STYLE_MAP[id]) return id;
+  if (LEGACY_STYLE_ALIAS[id]) return LEGACY_STYLE_ALIAS[id];
+  return "human";
+}
+
 export function resolveStyle(id) {
-  return MODEL_STYLE_MAP[id] || MODEL_STYLE_MAP.smooth;
+  return MODEL_STYLE_MAP[normalizeStyleId(id)] || MODEL_STYLE_MAP.human;
 }
 
 /** True when `styleId` looks natural at head-to-body `ratio`. */
@@ -431,12 +442,14 @@ export function buildSculptedHeadGroup(mats, jointId, prop, bodyType, planar) {
   const earGeo = planar
     ? new THREE.BoxGeometry(0.11 * W, 0.20 * H, 0.14 * D)
     : new THREE.SphereGeometry(0.095 * W, 10, 8);
+  const earMat = ACTIVE_STYLE.human ? mats.body : mats.joint;
+  const earRole = ACTIVE_STYLE.human ? "body" : "joint";
   for (const sign of [1, -1]) {
-    addPart(g, earGeo, mats.joint, {
+    addPart(g, earGeo, earMat, {
       pos: [sign * (0.92 * W), 0.46 * H, -0.04 * D],
       rot: [0.08, 0, sign * -0.08],
       scale: planar ? [1, 1, 1] : [0.52, 1.55, 0.92],
-      role: "joint",
+      role: earRole,
       jointId
     });
   }
@@ -479,8 +492,8 @@ export function buildSculptedHeadGroup(mats, jointId, prop, bodyType, planar) {
   noseTick.userData.partRole = "guide";
   g.add(noseTick);
 
-  // Loomis temporal cut circle on each side (omitted on anatomical muscle mode where zygomatic/masseter sculpt the sides)
-  if (!ACTIVE_STYLE.muscle) {
+  // Loomis temporal cut circle on each side (omitted on muscle & seamless human modes)
+  if (!ACTIVE_STYLE.muscle && !ACTIVE_STYLE.human) {
     for (const sign of [1, -1]) {
       const circlePts = [];
       const cy = 0.56 * H;
@@ -1064,15 +1077,78 @@ export function applyFootPoseToRig(rig, presetId) {
  * Rooted at y = 0 (feet resting flush on ground).
  */
 export function buildArticulatedMannequin(mats, opts = {}) {
-  const prop = resolveProportion(opts.headRatio ?? opts.proportionId ?? "h65");
+  const baseProp = resolveProportion(opts.headRatio ?? opts.proportionId ?? "h65");
+  const headScale = Math.max(0.90, Math.min(1.10, Number(opts.headScale) || 1.0));
+  const bodyRelief = opts.bodyRelief !== undefined ? Math.max(0, Math.min(1, Number(opts.bodyRelief))) : 0.65;
+  const prop = Math.abs(headScale - 1.0) > 1e-4
+    ? {
+        ...baseProp,
+        headH: baseProp.headH * headScale,
+        headW: baseProp.headW * headScale,
+        headD: baseProp.headD * headScale,
+        totalHeight: baseProp.totalHeight + baseProp.headH * (headScale - 1.0)
+      }
+    : baseProp;
   const body = BODY_TYPE_MAP[opts.bodyType] || BODY_TYPE_MAP.neutral;
   const styleDef = setActiveModelStyle(opts.surfaceStyle);
   const planar = styleDef.flat;
+  const isHuman = Boolean(styleDef.human);
+  const isMuscle = Boolean(styleDef.muscle);
+  const dynamicMuscles = isMuscle ? [] : null;
 
   const root = new THREE.Group();
   const joints = Object.create(null);
   const handRigs = Object.create(null);
   const footRigs = Object.create(null);
+
+  // ---- Seamless MakeHuman CC0 Sculpted Human Path ----
+  if (isHuman) {
+    const layout = computeHumanRigLayout(body.id, baseProp, headScale);
+    const off = layout.jointOffsets;
+
+    const makeJoint = (id, parent) => {
+      const g = new THREE.Group();
+      const p = off[id];
+      g.position.set(p[0], p[1], p[2]);
+      parent.add(g);
+      joints[id] = g;
+      return g;
+    };
+
+    const pelvis = makeJoint("pelvis", root);
+    pelvis.userData.baseY = layout.pelvisBaseY;
+    pelvis.userData.refBaseY = 0.92;
+
+    const spine = makeJoint("spine", pelvis);
+    const chest = makeJoint("chest", spine);
+    makeJoint("head", chest);
+
+    for (const side of ["l", "r"]) {
+      const sign = side === "l" ? 1 : -1;
+      const shId = side + "Shoulder";
+      const shoulder = makeJoint(shId, chest);
+      shoulder.userData.basePos = [...off[shId]];
+      shoulder.userData.sideSign = sign;
+      shoulder.userData.torsoScale = layout.torsoScale;
+      const elbow = makeJoint(side + "Elbow", shoulder);
+      makeJoint(side + "Hand", elbow);
+
+      const hip = makeJoint(side + "Hip", pelvis);
+      const knee = makeJoint(side + "Knee", hip);
+      makeJoint(side + "Foot", knee);
+    }
+
+    const deformer = buildSeamlessHumanRig(root, joints, mats, {
+      bodyType: body.id,
+      prop: baseProp,
+      headScale,
+      bodyRelief,
+      layout
+    });
+
+    const humanProp = { ...prop, totalHeight: layout.totalHeight };
+    return { root, joints, handRigs, footRigs, pelvisBaseY: layout.pelvisBaseY, proportion: humanProp, deformer };
+  }
 
   const segsTorso = styleDef.segs ? styleDef.segs[0] : (planar ? 12 : 24);
   const segsLimb = styleDef.segs ? styleDef.segs[1] : (planar ? 10 : 20);
@@ -1101,20 +1177,21 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     { y: pH * 0.14, rx: pW * 1.02, rz: pD * 0.90, cz: 0.0, backAdd: pD * 0.18, pow: 2.3 },
     { y: pH * 0.42, rx: wW * 0.98, rz: wD * 0.95, cz: 0.005, pow: 2.2 }
   ];
-  const isMuscle = Boolean(styleDef.muscle);
   const coreMat = isMuscle ? (mats.core || mats.joint) : mats.body;
   const coreRole = isMuscle ? "core" : "body";
   const jointMat = isMuscle ? (mats.core || mats.joint) : mats.joint;
   const jointRole = isMuscle ? "core" : "joint";
 
-  addPart(
-    pelvis,
-    buildLoftedGeometry(isMuscle ? scaleCoreSlices(pelvisSlices, 0.91, 0.90, true) : pelvisSlices, segsTorso, planar),
-    coreMat,
-    { role: coreRole, jointId: "pelvis" }
-  );
-  if (isMuscle) {
-    addPelvisAnatomy(pelvis, mats, { pW, pD, pH, wW, wD, body, chibi });
+  if (!isHuman) {
+    addPart(
+      pelvis,
+      buildLoftedGeometry(isMuscle ? scaleCoreSlices(pelvisSlices, 0.91, 0.90, true) : pelvisSlices, segsTorso, planar),
+      coreMat,
+      { role: coreRole, jointId: "pelvis" }
+    );
+    if (isMuscle) {
+      addPelvisAnatomy(pelvis, mats, { pW, pD, pH, wW, wD, body, chibi, relief: bodyRelief }, dynamicMuscles);
+    }
   }
 
   // ---- 2. Spine / Waist (nested into pelvis top so bends stay seamless) ----
@@ -1124,25 +1201,26 @@ export function buildArticulatedMannequin(mats, opts = {}) {
   joints.spine = spine;
 
   const waistH = prop.torsoH * 0.36;
-  addPart(spine, createJointSphere(Math.min(wW, wD) * 0.78, planar), jointMat, {
-    scale: [1.06, 0.76, 0.90],
-    role: jointRole,
-    jointId: "spine"
-  });
-
   const waistSlices = [
     { y: -0.018, rx: wW * 0.96, rz: wD * 0.94, cz: 0.004, pow: 2.2 },
     { y: waistH * 0.46, rx: wW * 0.93, rz: wD * 0.93, cz: 0.008, pow: 2.2 },
     { y: waistH * 1.02, rx: wW * 1.04, rz: wD * 0.98, cz: 0.006, pow: 2.2 }
   ];
-  addPart(
-    spine,
-    buildLoftedGeometry(isMuscle ? scaleCoreSlices(waistSlices, 0.92, 0.91, true) : waistSlices, segsTorso, planar),
-    coreMat,
-    { role: coreRole, jointId: "spine" }
-  );
-  if (isMuscle) {
-    addSpineAnatomy(spine, mats, { wW, wD, pW, waistH, body, chibi });
+  if (!isHuman) {
+    addPart(spine, createJointSphere(Math.min(wW, wD) * 0.78, planar), jointMat, {
+      scale: [1.06, 0.76, 0.90],
+      role: jointRole,
+      jointId: "spine"
+    });
+    addPart(
+      spine,
+      buildLoftedGeometry(isMuscle ? scaleCoreSlices(waistSlices, 0.92, 0.91, true) : waistSlices, segsTorso, planar),
+      coreMat,
+      { role: coreRole, jointId: "spine" }
+    );
+    if (isMuscle) {
+      addSpineAnatomy(spine, mats, { wW, wD, pW, waistH, body, chibi, relief: bodyRelief }, dynamicMuscles);
+    }
   }
 
   // ---- 3. Chest / Ribcage ----
@@ -1165,27 +1243,28 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     { y: chestH * 0.96, rx: shHalf * 0.68, rz: cD * 0.68, cz: -0.008, pow: 2.1 },
     { y: chestH * 1.05, rx: prop.neckR * 1.20, rz: prop.neckR * 1.15, cz: -0.004, pow: 2.0 }
   ];
-  addPart(
-    chest,
-    buildLoftedGeometry(isMuscle ? scaleCoreSlices(chestSlices, 0.91, 0.90, true) : chestSlices, segsTorso, planar),
-    coreMat,
-    { role: coreRole, jointId: "chest" }
-  );
-  if (isMuscle) {
-    addChestAnatomy(chest, mats, { cW, cD, wW, wD, chestH, shHalf, neckR: prop.neckR * (0.94 + 0.08 * body.limbMul), body, chibi });
-  }
-
-  if (!isMuscle) {
-    const chestGuide = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0.01, wD * 0.98),
-        new THREE.Vector3(0, chestH * 0.56, cD * (1.16 + 0.30 * bust)),
-        new THREE.Vector3(0, chestH * 0.90, cD * 0.88)
-      ]),
-      mats.guideLine
+  if (!isHuman) {
+    addPart(
+      chest,
+      buildLoftedGeometry(isMuscle ? scaleCoreSlices(chestSlices, 0.91, 0.90, true) : chestSlices, segsTorso, planar),
+      coreMat,
+      { role: coreRole, jointId: "chest" }
     );
-    chestGuide.userData.partRole = "guide";
-    chest.add(chestGuide);
+    if (isMuscle) {
+      addChestAnatomy(chest, mats, { cW, cD, wW, wD, chestH, shHalf, neckR: prop.neckR * (0.94 + 0.08 * body.limbMul), body, chibi, relief: bodyRelief }, dynamicMuscles);
+    }
+    if (!isMuscle) {
+      const chestGuide = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0.01, wD * 0.98),
+          new THREE.Vector3(0, chestH * 0.56, cD * (1.16 + 0.30 * bust)),
+          new THREE.Vector3(0, chestH * 0.90, cD * 0.88)
+        ]),
+        mats.guideLine
+      );
+      chestGuide.userData.partRole = "guide";
+      chest.add(chestGuide);
+    }
   }
 
   // ---- 4. Neck & Head ----
@@ -1200,14 +1279,16 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     { y: prop.neckH * 0.46, rx: neckR * 0.96, rz: neckR * 0.98, cz: 0.004, pow: 2.0 },
     { y: prop.neckH * 1.12, rx: neckR * 1.00, rz: neckR * 1.06, cz: 0.008, pow: 2.0 }
   ];
-  addPart(
-    head,
-    buildLoftedGeometry(isMuscle ? scaleCoreSlices(neckSlices, 0.90, 0.90, false) : neckSlices, planar ? 10 : 16, planar),
-    jointMat,
-    { role: jointRole, jointId: "head" }
-  );
-  if (isMuscle) {
-    addNeckAnatomy(head, mats, { neckH: prop.neckH, neckR, shHalf, prop, body, chibi });
+  if (!isHuman) {
+    addPart(
+      head,
+      buildLoftedGeometry(isMuscle ? scaleCoreSlices(neckSlices, 0.90, 0.90, false) : neckSlices, planar ? 10 : 16, planar),
+      jointMat,
+      { role: jointRole, jointId: "head" }
+    );
+    if (isMuscle) {
+      addNeckAnatomy(head, mats, { neckH: prop.neckH, neckR, shHalf, prop, body, chibi, relief: bodyRelief }, dynamicMuscles);
+    }
   }
 
   const headMeshGroup = buildSculptedHeadGroup(mats, "head", prop, body, planar);
@@ -1230,28 +1311,30 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     joints[shId] = shoulder;
 
     const shR = 0.052 * ls;
-    addPart(shoulder, createJointSphere(shR, planar), jointMat, {
-      scale: [0.96, 1.06, 1.0],
-      role: jointRole,
-      jointId: shId
-    });
-
     const uLen = prop.armUpper;
     const uR = 0.044 * ls;
-    const upperArmSlices = [
-      { y: 0.024, rx: shR * 0.96, rz: shR * 0.96, pow: 2.1 },
-      { y: -uLen * 0.18, rx: uR * 1.20, rz: uR * 1.12, cx: sign * uR * 0.10, pow: 2.1 },
-      { y: -uLen * 0.58, rx: uR * 0.97, rz: uR * 1.04, pow: 2.05 },
-      { y: -uLen * (isMuscle ? 1.01 : 0.96), rx: uR * 0.78, rz: uR * 0.84, pow: 2.05 }
-    ];
-    addPart(
-      shoulder,
-      buildLimbGeometry(isMuscle ? scaleCoreSlices(upperArmSlices, 0.88, 0.88, false) : upperArmSlices, segsLimb, planar),
-      coreMat,
-      { role: coreRole, jointId: shId }
-    );
-    if (isMuscle) {
-      addUpperArmAnatomy(shoulder, mats, { shR, uR, uLen, body, chibi }, side);
+    if (!isHuman) {
+      addPart(shoulder, createJointSphere(shR, planar), jointMat, {
+        scale: [0.96, 1.06, 1.0],
+        role: jointRole,
+        jointId: shId
+      });
+
+      const upperArmSlices = [
+        { y: 0.024, rx: shR * 0.96, rz: shR * 0.96, pow: 2.1 },
+        { y: -uLen * 0.18, rx: uR * 1.20, rz: uR * 1.12, cx: sign * uR * 0.10, pow: 2.1 },
+        { y: -uLen * 0.58, rx: uR * 0.97, rz: uR * 1.04, pow: 2.05 },
+        { y: -uLen * (isMuscle ? 1.01 : 0.96), rx: uR * 0.78, rz: uR * 0.84, pow: 2.05 }
+      ];
+      addPart(
+        shoulder,
+        buildLimbGeometry(isMuscle ? scaleCoreSlices(upperArmSlices, 0.88, 0.88, false) : upperArmSlices, segsLimb, planar),
+        coreMat,
+        { role: coreRole, jointId: shId }
+      );
+      if (isMuscle) {
+        addUpperArmAnatomy(shoulder, mats, { shR, uR, uLen, body, chibi, relief: bodyRelief }, side, dynamicMuscles);
+      }
     }
 
     const elbow = new THREE.Group();
@@ -1260,26 +1343,28 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     joints[elId] = elbow;
 
     const elR = 0.035 * ls;
-    addPart(elbow, createJointSphere(elR, planar), jointMat, {
-      role: jointRole,
-      jointId: elId
-    });
-
     const lLen = prop.armLower;
-    const forearmSlices = [
-      { y: isMuscle ? lLen * 0.03 : 0.0, rx: elR * 0.96, rz: elR * 0.98, pow: 2.05 },
-      { y: -lLen * 0.28, rx: elR * 1.12, rz: elR * 1.08, cz: elR * 0.08, pow: 2.1 },
-      { y: -lLen * 0.68, rx: elR * 0.84, rz: elR * 0.92, pow: 2.1 },
-      { y: -lLen * (isMuscle ? 1.01 : 0.98), rx: elR * 0.56, rz: elR * 0.72, pow: 2.2 }
-    ];
-    addPart(
-      elbow,
-      buildLimbGeometry(isMuscle ? scaleCoreSlices(forearmSlices, 0.88, 0.88, false) : forearmSlices, segsLimb, planar),
-      coreMat,
-      { role: coreRole, jointId: elId }
-    );
-    if (isMuscle) {
-      addForearmAnatomy(elbow, mats, { elR, lLen, body, chibi }, side);
+    if (!isHuman) {
+      addPart(elbow, createJointSphere(elR, planar), jointMat, {
+        role: jointRole,
+        jointId: elId
+      });
+
+      const forearmSlices = [
+        { y: isMuscle ? lLen * 0.03 : 0.0, rx: elR * 0.96, rz: elR * 0.98, pow: 2.05 },
+        { y: -lLen * 0.28, rx: elR * 1.12, rz: elR * 1.08, cz: elR * 0.08, pow: 2.1 },
+        { y: -lLen * 0.68, rx: elR * 0.84, rz: elR * 0.92, pow: 2.1 },
+        { y: -lLen * (isMuscle ? 1.01 : 0.98), rx: elR * 0.56, rz: elR * 0.72, pow: 2.2 }
+      ];
+      addPart(
+        elbow,
+        buildLimbGeometry(isMuscle ? scaleCoreSlices(forearmSlices, 0.88, 0.88, false) : forearmSlices, segsLimb, planar),
+        coreMat,
+        { role: coreRole, jointId: elId }
+      );
+      if (isMuscle) {
+        addForearmAnatomy(elbow, mats, { elR, lLen, body, chibi, relief: bodyRelief }, side, dynamicMuscles);
+      }
     }
 
     const hand = new THREE.Group();
@@ -1287,11 +1372,13 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     elbow.add(hand);
     joints[haId] = hand;
 
-    addPart(hand, createJointSphere(0.022 * ls, planar), jointMat, {
-      scale: [0.85, 0.85, 1.05],
-      role: jointRole,
-      jointId: haId
-    });
+    if (!isHuman) {
+      addPart(hand, createJointSphere(0.022 * ls, planar), jointMat, {
+        scale: [0.85, 0.85, 1.05],
+        role: jointRole,
+        jointId: haId
+      });
+    }
     const builtHand = buildSculptedHand(mats, side, prop.handLen, ls, planar, haId, chibi, false);
     hand.add(builtHand.group);
     handRigs[side] = builtHand.rig;
@@ -1313,27 +1400,29 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     joints[hipId] = hip;
 
     const hipR = 0.056 * ls * (0.96 + 0.06 * body.hipMul);
-    addPart(hip, createJointSphere(hipR, planar), jointMat, {
-      role: jointRole,
-      jointId: hipId
-    });
-
     const tLen = prop.thighLen;
     const tR = 0.068 * ls * (0.95 + 0.08 * body.hipMul);
-    const thighSlices = [
-      { y: 0.012, rx: tR * 0.98, rz: tR * 0.98, pow: 2.1 },
-      { y: -tLen * 0.25, rx: tR * 1.06, rz: tR * 1.10, frontAdd: tR * 0.08, pow: 2.1 },
-      { y: -tLen * 0.62, rx: tR * 0.88, rz: tR * 0.94, frontAdd: tR * 0.06, pow: 2.05 },
-      { y: -tLen * (isMuscle ? 1.01 : 0.97), rx: tR * 0.68, rz: tR * 0.72, frontAdd: tR * 0.06, pow: 2.1 }
-    ];
-    addPart(
-      hip,
-      buildLimbGeometry(isMuscle ? scaleCoreSlices(thighSlices, 0.88, 0.88, true) : thighSlices, segsLimb, planar),
-      coreMat,
-      { role: coreRole, jointId: hipId }
-    );
-    if (isMuscle) {
-      addThighAnatomy(hip, mats, { tR, tLen, body, chibi }, side);
+    if (!isHuman) {
+      addPart(hip, createJointSphere(hipR, planar), jointMat, {
+        role: jointRole,
+        jointId: hipId
+      });
+
+      const thighSlices = [
+        { y: 0.012, rx: tR * 0.98, rz: tR * 0.98, pow: 2.1 },
+        { y: -tLen * 0.25, rx: tR * 1.06, rz: tR * 1.10, frontAdd: tR * 0.08, pow: 2.1 },
+        { y: -tLen * 0.62, rx: tR * 0.88, rz: tR * 0.94, frontAdd: tR * 0.06, pow: 2.05 },
+        { y: -tLen * (isMuscle ? 1.01 : 0.97), rx: tR * 0.68, rz: tR * 0.72, frontAdd: tR * 0.06, pow: 2.1 }
+      ];
+      addPart(
+        hip,
+        buildLimbGeometry(isMuscle ? scaleCoreSlices(thighSlices, 0.88, 0.88, true) : thighSlices, segsLimb, planar),
+        coreMat,
+        { role: coreRole, jointId: hipId }
+      );
+      if (isMuscle) {
+        addThighAnatomy(hip, mats, { tR, tLen, body, chibi, relief: bodyRelief }, side, dynamicMuscles);
+      }
     }
 
     const knee = new THREE.Group();
@@ -1342,26 +1431,28 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     joints[kneeId] = knee;
 
     const knR = 0.045 * ls;
-    addPart(knee, createJointSphere(knR, planar), jointMat, {
-      role: jointRole,
-      jointId: kneeId
-    });
-
     const sLen = prop.shinLen;
-    const shinSlices = [
-      { y: isMuscle ? sLen * 0.03 : 0.0, rx: knR * 0.98, rz: knR * 1.02, pow: 2.1 },
-      { y: -sLen * 0.28, rx: knR * 1.06, rz: knR * 1.10, backAdd: knR * 0.28, pow: 2.1 },
-      { y: -sLen * 0.64, rx: knR * 0.78, rz: knR * 0.86, backAdd: knR * 0.14, pow: 2.05 },
-      { y: -sLen * (isMuscle ? 1.03 : 0.97), rx: knR * 0.56, rz: knR * 0.64, pow: 2.05 }
-    ];
-    addPart(
-      knee,
-      buildLimbGeometry(isMuscle ? scaleCoreSlices(shinSlices, 0.88, 0.88, true) : shinSlices, segsLimb, planar),
-      coreMat,
-      { role: coreRole, jointId: kneeId }
-    );
-    if (isMuscle) {
-      addShinAnatomy(knee, mats, { knR, sLen, body, chibi }, side);
+    if (!isHuman) {
+      addPart(knee, createJointSphere(knR, planar), jointMat, {
+        role: jointRole,
+        jointId: kneeId
+      });
+
+      const shinSlices = [
+        { y: isMuscle ? sLen * 0.03 : 0.0, rx: knR * 0.98, rz: knR * 1.02, pow: 2.1 },
+        { y: -sLen * 0.28, rx: knR * 1.06, rz: knR * 1.10, backAdd: knR * 0.28, pow: 2.1 },
+        { y: -sLen * 0.64, rx: knR * 0.78, rz: knR * 0.86, backAdd: knR * 0.14, pow: 2.05 },
+        { y: -sLen * (isMuscle ? 1.03 : 0.97), rx: knR * 0.56, rz: knR * 0.64, pow: 2.05 }
+      ];
+      addPart(
+        knee,
+        buildLimbGeometry(isMuscle ? scaleCoreSlices(shinSlices, 0.88, 0.88, true) : shinSlices, segsLimb, planar),
+        coreMat,
+        { role: coreRole, jointId: kneeId }
+      );
+      if (isMuscle) {
+        addShinAnatomy(knee, mats, { knR, sLen, body, chibi, relief: bodyRelief }, side, dynamicMuscles);
+      }
     }
 
     const foot = new THREE.Group();
@@ -1369,10 +1460,12 @@ export function buildArticulatedMannequin(mats, opts = {}) {
     knee.add(foot);
     joints[footId] = foot;
 
-    addPart(foot, createJointSphere(0.030 * ls, planar), jointMat, {
-      role: jointRole,
-      jointId: footId
-    });
+    if (!isHuman) {
+      addPart(foot, createJointSphere(0.030 * ls, planar), jointMat, {
+        role: jointRole,
+        jointId: footId
+      });
+    }
     const builtFoot = buildSculptedFoot(mats, side, prop.footLen, prop.footH, ls, planar, footId, chibi, false);
     foot.add(builtFoot.group);
     footRigs[side] = builtFoot.rig;
@@ -1381,7 +1474,35 @@ export function buildArticulatedMannequin(mats, opts = {}) {
   buildLeg("l");
   buildLeg("r");
 
-  return { root, joints, handRigs, footRigs, pelvisBaseY, proportion: prop };
+  let deformer = null;
+  if (isHuman) {
+    const spineY = pelvisBaseY + pH * 0.34;
+    const chestY = spineY + waistH * 0.94;
+    const headY = chestY + chestH * 1.02;
+    const shoulderY = chestY + chestH * 0.82;
+    const elbowY = shoulderY - prop.armUpper;
+    const handY = elbowY - prop.armLower;
+    const hipY = pelvisBaseY - prop.hipDrop;
+    const kneeY = hipY - prop.thighLen;
+    const footY = kneeY - prop.shinLen;
+
+    deformer = buildSeamlessHumanRig(root, joints, mats, {
+      pelvisY: pelvisBaseY, spineY, chestY, headY,
+      shoulderX: shHalf, shoulderY, shoulderZ: -0.002, elbowY, handY,
+      hipX: prop.hipX * body.hipMul, hipY, kneeY, footY,
+      pW, pD, pH, wW, wD, cW, cD, chestH, shHalf,
+      neckH: prop.neckH, neckR,
+      shR: 0.052 * ls, uR: 0.044 * ls, uLen: prop.armUpper, elR: 0.035 * ls, lLen: prop.armLower,
+      hipR: 0.056 * ls * (0.96 + 0.06 * body.hipMul),
+      tR: 0.068 * ls * (0.95 + 0.08 * body.hipMul),
+      tLen: prop.thighLen, knR: 0.045 * ls, sLen: prop.shinLen,
+      body, chibi, relief: bodyRelief
+    });
+  } else if (isMuscle && dynamicMuscles && dynamicMuscles.length > 0) {
+    deformer = createDynamicMuscleRig(root, joints, dynamicMuscles);
+  }
+
+  return { root, joints, handRigs, footRigs, pelvisBaseY, proportion: prop, deformer };
 }
 
 export function buildStandaloneSculptedHead(mats, bodyTypeId = "neutral", planar = true) {

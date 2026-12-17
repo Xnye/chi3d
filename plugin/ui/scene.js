@@ -13,6 +13,7 @@ import {
   SURFACE_STYLES,
   MODEL_STYLES,
   MODEL_STYLE_MAP,
+  normalizeStyleId,
   resolveStyle,
   setActiveModelStyle,
   isStyleAllowedForRatio,
@@ -54,6 +55,7 @@ export {
   SURFACE_STYLES,
   MODEL_STYLES,
   MODEL_STYLE_MAP,
+  normalizeStyleId,
   resolveStyle,
   isStyleAllowedForRatio,
   CLOTH_PRESETS,
@@ -341,9 +343,12 @@ export class Chi3DScene {
 
     this.modelId = "mannequin";
     this.headRatio = 6.5;
+    this.headScale = 1.0;
+    this.bodyRelief = 0.65;
     this.bodyType = "neutral";
-    this.surfaceStyle = "smooth";
+    this.surfaceStyle = "human";
     this.detailSide = "r";
+    this.mannequinDeformer = null;
     this.externalModels = []; // [{ id, root, fileName, format, meshCount, hasTextures, joints, scale, rotY }]
     this.externalData = null; // currently active entry in externalModels
     this._extSeq = 0;
@@ -423,7 +428,77 @@ export class Chi3DScene {
     this.requestRender();
   }
 
+  _createMuscleFiberTextures() {
+    const size = 256;
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = size;
+    colorCanvas.height = size;
+    const cctx = colorCanvas.getContext("2d");
+
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bctx = bumpCanvas.getContext("2d");
+
+    // Base light studio anatomical terracotta-rose (high-value so form & lighting read cleanly)
+    cctx.fillStyle = "#d9988e";
+    cctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = "#808080";
+    bctx.fillRect(0, 0, size, size);
+
+    // Longitudinal muscle fascicles along V (top->bottom = origin->insertion)
+    for (let x = 0; x < size; x++) {
+      const f1 = Math.sin(x * 0.42) * 0.5 + Math.sin(x * 1.15 + 1.3) * 0.35 + Math.sin(x * 2.4 + 0.7) * 0.15;
+      const shade = Math.round(f1 * 13);
+      const r = Math.max(0, Math.min(255, 217 + shade));
+      const g = Math.max(0, Math.min(255, 152 + Math.round(shade * 0.80)));
+      const b = Math.max(0, Math.min(255, 142 + Math.round(shade * 0.76)));
+      cctx.fillStyle = `rgb(${r},${g},${b})`;
+      cctx.fillRect(x, 0, 1, size);
+
+      const bv = Math.max(0, Math.min(255, 128 + Math.round(f1 * 44)));
+      bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bctx.fillRect(x, 0, 1, size);
+    }
+
+    // Subtle perimysium fiber sheen
+    for (let i = 0; i < 32; i++) {
+      const x = ((i * 73 + 17) % size);
+      cctx.fillStyle = i % 3 === 0 ? "rgba(246, 224, 218, 0.24)" : "rgba(176, 108, 98, 0.14)";
+      cctx.fillRect(x, 0, 1, size);
+    }
+
+    // Smooth myotendinous pale taper near origin (v=0) and insertion (v=1)
+    const topGrad = cctx.createLinearGradient(0, 0, 0, size * 0.18);
+    topGrad.addColorStop(0.0, "rgba(242, 236, 227, 0.80)");
+    topGrad.addColorStop(0.55, "rgba(235, 214, 206, 0.32)");
+    topGrad.addColorStop(1.0, "rgba(217, 152, 142, 0.0)");
+    cctx.fillStyle = topGrad;
+    cctx.fillRect(0, 0, size, size * 0.18);
+
+    const botGrad = cctx.createLinearGradient(0, size * 0.82, 0, size);
+    botGrad.addColorStop(0.0, "rgba(217, 152, 142, 0.0)");
+    botGrad.addColorStop(0.45, "rgba(235, 214, 206, 0.32)");
+    botGrad.addColorStop(1.0, "rgba(242, 236, 227, 0.80)");
+    cctx.fillStyle = botGrad;
+    cctx.fillRect(0, size * 0.82, size, size * 0.18);
+
+    const colorTex = new THREE.CanvasTexture(colorCanvas);
+    colorTex.wrapS = THREE.RepeatWrapping;
+    colorTex.wrapT = THREE.ClampToEdgeWrapping;
+    colorTex.colorSpace = THREE.SRGBColorSpace;
+    colorTex.needsUpdate = true;
+
+    const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+    bumpTex.wrapS = THREE.RepeatWrapping;
+    bumpTex.wrapT = THREE.ClampToEdgeWrapping;
+    bumpTex.needsUpdate = true;
+
+    return { colorTex, bumpTex };
+  }
+
   _createMaterials() {
+    const muscleTex = this._createMuscleFiberTextures();
     const clayBody = new THREE.MeshStandardMaterial({
       color: 0xeae4dc,
       roughness: 0.76,
@@ -435,23 +510,26 @@ export class Chi3DScene {
       metalness: 0.05
     });
     const clayMuscle = new THREE.MeshStandardMaterial({
-      color: 0xe3d2c8,
-      roughness: 0.70,
-      metalness: 0.02
+      color: 0xffffff,
+      map: muscleTex.colorTex,
+      bumpMap: muscleTex.bumpTex,
+      bumpScale: 0.0032,
+      roughness: 0.68,
+      metalness: 0.03
     });
     const clayTendon = new THREE.MeshStandardMaterial({
-      color: 0xebe5dc,
-      roughness: 0.64,
-      metalness: 0.02
+      color: 0xf1ece3,
+      roughness: 0.56,
+      metalness: 0.03
     });
     const clayBone = new THREE.MeshStandardMaterial({
-      color: 0xf0ebe2,
-      roughness: 0.58,
-      metalness: 0.02
+      color: 0xf7f3eb,
+      roughness: 0.48,
+      metalness: 0.03
     });
     const clayCore = new THREE.MeshStandardMaterial({
-      color: 0xd8c6bc,
-      roughness: 0.78,
+      color: 0xc2928a,
+      roughness: 0.80,
       metalness: 0.02
     });
     const claySelected = new THREE.MeshStandardMaterial({
@@ -471,19 +549,19 @@ export class Chi3DScene {
       gradientMap: this.toonTex
     });
     const toonMuscle = new THREE.MeshToonMaterial({
-      color: 0xe7d7cd,
+      color: 0xdfa69e,
       gradientMap: this.toonTex
     });
     const toonTendon = new THREE.MeshToonMaterial({
-      color: 0xf0eae1,
+      color: 0xf3eee6,
       gradientMap: this.toonTex
     });
     const toonBone = new THREE.MeshToonMaterial({
-      color: 0xf4efe7,
+      color: 0xf9f5ed,
       gradientMap: this.toonTex
     });
     const toonCore = new THREE.MeshToonMaterial({
-      color: 0xdccbc1,
+      color: 0xc9968e,
       gradientMap: this.toonTex
     });
     const toonSelected = new THREE.MeshToonMaterial({
@@ -524,10 +602,10 @@ export class Chi3DScene {
 
     const celBody = this._createCelMaterial(0xf5f0e9);
     const celJoint = this._createCelMaterial(0xd5ccc0);
-    const celMuscle = this._createCelMaterial(0xf0dfd5);
+    const celMuscle = this._createCelMaterial(0xe5b1a9);
     const celTendon = this._createCelMaterial(0xf6f1e8);
-    const celBone = this._createCelMaterial(0xfaf5ed);
-    const celCore = this._createCelMaterial(0xe3d2c8);
+    const celBone = this._createCelMaterial(0xfcf8f0);
+    const celCore = this._createCelMaterial(0xd1a098);
     const celSelected = this._createCelMaterial(0x8eb8dc);
     const celOutline = this._createCelOutlineMaterial();
 
@@ -1008,9 +1086,12 @@ export class Chi3DScene {
     setActiveModelStyle(this.surfaceStyle);
     const flatStyle = resolveStyle(this.surfaceStyle).flat;
 
+    this.mannequinDeformer = null;
     if (this.modelId === "mannequin") {
-      const { root, joints, handRigs, footRigs, proportion } = buildArticulatedMannequin(initMats, {
+      const { root, joints, handRigs, footRigs, proportion, deformer } = buildArticulatedMannequin(initMats, {
         headRatio: this.headRatio,
+        headScale: this.headScale,
+        bodyRelief: this.bodyRelief,
         bodyType: this.bodyType,
         surfaceStyle: this.surfaceStyle
       });
@@ -1018,6 +1099,7 @@ export class Chi3DScene {
       this.mannequinHandRigs = handRigs;
       this.mannequinFootRigs = footRigs;
       this.mannequinProportion = proportion;
+      this.mannequinDeformer = deformer || null;
       this.subjectGroup.add(root);
       this._applyPoseToRig();
       this._applyExtremitiesToRig();
@@ -1155,7 +1237,7 @@ export class Chi3DScene {
 
     this.subjectGroup.traverse((node) => {
       if (!node.isMesh) return;
-      const isSelected = Boolean(sel && node.userData.jointId === sel);
+      const isSelected = Boolean(sel && !node.userData.isSeamlessHuman && node.userData.jointId === sel);
       if (node.userData.isWireOverlay) {
         node.visible = style === "wireframe";
         node.material = isSelected ? this.materials.wire.selected : this.materials.wire.line;
@@ -1230,6 +1312,9 @@ export class Chi3DScene {
     } else {
       this._applyShoulderShrug(jointId, group, vals);
     }
+    if (this.mannequinDeformer) {
+      this.mannequinDeformer.update(this.pose, this.mannequinJoints);
+    }
     this.requestRender();
   }
 
@@ -1250,6 +1335,9 @@ export class Chi3DScene {
       } else {
         this._applyShoulderShrug(def.id, group, vals);
       }
+    }
+    if (this.mannequinDeformer) {
+      this.mannequinDeformer.update(this.pose, this.mannequinJoints);
     }
     this.requestRender();
   }
@@ -1478,7 +1566,7 @@ export class Chi3DScene {
     }
   }
 
-  setMannequinConfig({ headRatio, proportionId, bodyType, surfaceStyle }, resetCam = false) {
+  setMannequinConfig({ headRatio, proportionId, bodyType, surfaceStyle, headScale, bodyRelief }, resetCam = false) {
     let changed = false;
     const nextRatioInput = headRatio !== undefined ? headRatio : proportionId;
     if (nextRatioInput !== undefined) {
@@ -1488,13 +1576,30 @@ export class Chi3DScene {
         changed = true;
       }
     }
+    if (headScale !== undefined) {
+      const hs = Math.max(0.90, Math.min(1.10, Number(headScale) || 1.0));
+      if (Math.abs(hs - this.headScale) > 0.005) {
+        this.headScale = hs;
+        changed = true;
+      }
+    }
+    if (bodyRelief !== undefined) {
+      const br = Math.max(0, Math.min(1, Number(bodyRelief)));
+      if (Math.abs(br - this.bodyRelief) > 0.005) {
+        this.bodyRelief = br;
+        changed = true;
+      }
+    }
     if (bodyType && BODY_TYPE_MAP[bodyType] && bodyType !== this.bodyType) {
       this.bodyType = bodyType;
       changed = true;
     }
-    if (surfaceStyle && MODEL_STYLE_MAP[surfaceStyle] && surfaceStyle !== this.surfaceStyle) {
-      this.surfaceStyle = surfaceStyle;
-      changed = true;
+    if (surfaceStyle) {
+      const normStyle = normalizeStyleId(surfaceStyle);
+      if (MODEL_STYLE_MAP[normStyle] && normStyle !== this.surfaceStyle) {
+        this.surfaceStyle = normStyle;
+        changed = true;
+      }
     }
     if (!changed) return;
     if (this.modelId === "mannequin" || this.modelId === "head" || this.modelId === "hand" || this.modelId === "foot") {
@@ -2318,8 +2423,14 @@ export class Chi3DScene {
     this.raycaster.setFromCamera(this._tmpNdc, this.camera);
     const hits = this.raycaster.intersectObjects(this._pickableMeshes, false);
     for (const h of hits) {
-      if (h.object && h.object.userData && h.object.userData.jointId) {
-        return { jointId: h.object.userData.jointId, point: h.point.clone() };
+      if (h.object && h.object.userData) {
+        if (h.object.userData.vertexJointIds && h.face) {
+          const jid = h.object.userData.vertexJointIds[h.face.a];
+          if (jid) return { jointId: jid, point: h.point.clone() };
+        }
+        if (h.object.userData.jointId) {
+          return { jointId: h.object.userData.jointId, point: h.point.clone() };
+        }
       }
     }
     return null;
