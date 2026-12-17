@@ -35,6 +35,19 @@ import {
 } from "./scene.js";
 import { base64ToArrayBuffer } from "./importer.js";
 import {
+  LIB_MAX_ITEMS,
+  LIB_MAX_FILE_BYTES,
+  formatBytes,
+  isWorkspaceAvailable,
+  getLibraryTotalBytes,
+  loadLibraryIndex,
+  saveModelToLibrary,
+  readModelFromLibrary,
+  deleteModelFromLibrary,
+  clearModelLibrary,
+  reconcileLibraryOrphans
+} from "./model-library.js";
+import {
   JOINT_DEFS,
   JOINT_MAP,
   POSE_CATEGORIES,
@@ -74,6 +87,7 @@ import {
   pollFileSaveStatus
 } from "./stamp.js";
 
+const APP_VERSION = "0.2.0";
 const PANEL_ID = "studio";
 const STATE_KEY = "chi3d_state_v1";
 const CUSTOM_POSES_KEY = "chi3d_poses_v1";
@@ -82,6 +96,20 @@ const WORKSHOP_LIMITS = { minW: 280, maxW: 560, minH: 360, maxH: 640 };
 const REF_BOUNDS = { width: 220, height: 260 };
 const REF_LIMITS = { minW: 150, maxW: 480, minH: 160, maxH: 580 };
 const MAX_UNDO = 24;
+
+const PRIMITIVE_IDS = ["cube", "sphere", "cylinder", "cone", "refbox"];
+const TOP_MODEL_CATEGORIES = [
+  { id: "mannequin", short: "人偶", name: "人偶素体" },
+  { id: "head", short: "头模", name: "块面头模" },
+  { id: "hand", short: "手模", name: "解剖手模" },
+  { id: "foot", short: "足模", name: "解剖足模" },
+  { id: "cloth", short: "布料", name: "布料褶皱" },
+  { id: "primitive", short: "几何体", name: "基础几何体（方块 / 球体 / 圆柱 / 圆锥 / 参照盒）" }
+];
+
+function isPrimitiveModel(id) {
+  return PRIMITIVE_IDS.includes(id);
+}
 
 function clampBounds(bounds, limits, fallback) {
   const w = Number(bounds && bounds.width);
@@ -225,6 +253,7 @@ const state = {
   extFootCat: "all",
   detailSide: "r",          // "l" | "r" for standalone hand/foot models
   modelId: "mannequin",
+  lastPrimitiveId: "cube",
   headRatio: 6.5,
   bodyType: "neutral",
   surfaceStyle: "smooth",
@@ -261,7 +290,8 @@ const state = {
     autoTransform: true,
     includeGrid: false
   },
-  customPoses: [] // [{ id, name, pose }] max 6
+  customPoses: [], // [{ id, name, pose }] max 6
+  extLibrary: []   // [{ id, name, format, size, meshes, joints, tex, chunks, at }] persisted in workspace.*
 };
 
 let docStatus = null;
@@ -269,6 +299,14 @@ let isBusy = false;
 let saveTimer = null;
 let overlaysMenuOpen = false;
 let hudHelpOpen = false;
+let extModalOpen = false;
+let extModalBusy = false;
+let extModalReconciled = false;
+let pendingImportMode = "temp"; // "temp" | "save"
+let confirmClearLibUntil = 0;
+let confirmDelLibId = null;
+let confirmDelLibUntil = 0;
+let userPickedModelSinceBoot = false;
 let helpHighlightTimer = 0;
 const poseUndoStack = [];
 
@@ -363,19 +401,32 @@ function markSelfBounds(width, height, cooldownMs = 260) {
   }
 }
 
-function getInspectorInsetPx() {
-  if (state.uiMode === "reference" || state.drawerCollapsed) return 0;
+let cachedInspectorHeight = 200;
+
+function readInspectorHeightPx() {
   const sheet = document.getElementById("inspectorSheet");
-  return (sheet && sheet.offsetHeight) || 192;
+  const h = sheet ? sheet.offsetHeight : 0;
+  if (h > 0) cachedInspectorHeight = h;
+  return cachedInspectorHeight;
 }
 
-function applyViewportSizeNow() {
+function getInspectorInsetPx(useCache = false) {
+  if (state.uiMode === "reference" || state.drawerCollapsed) return 0;
+  if (useCache) return cachedInspectorHeight;
+  return readInspectorHeightPx();
+}
+
+function applyViewportSizeNow(immediateRender = false) {
   viewportSyncRaf = 0;
   if (isWindowResizing) return;
+  // Pure DOM reads first (zero forced reflow after canvas buffer resize)
   const rect = viewportWrap.getBoundingClientRect();
+  const insetPx = getInspectorInsetPx(false);
   if (rect.width > 0 && rect.height > 0) {
-    scene.resize(rect.width, rect.height);
-    scene.setBottomInset(getInspectorInsetPx(), false);
+    scene.resize(rect.width, rect.height, {
+      bottomInset: insetPx,
+      immediate: immediateRender
+    });
   }
 }
 
@@ -386,11 +437,11 @@ function syncViewportSize(immediate = false) {
       cancelAnimationFrame(viewportSyncRaf);
       viewportSyncRaf = 0;
     }
-    applyViewportSizeNow();
+    applyViewportSizeNow(true);
     return;
   }
   if (!viewportSyncRaf) {
-    viewportSyncRaf = requestAnimationFrame(applyViewportSizeNow);
+    viewportSyncRaf = requestAnimationFrame(() => applyViewportSizeNow(false));
   }
 }
 
@@ -403,6 +454,8 @@ requestAnimationFrame(() => syncViewportSize(true));
 // ---- Persistence (throttled store.set) ----
 
 function buildSnapshot() {
+  const activeExt = state.modelId === "external" ? scene.getExternalInfo() : null;
+  const persistSavedExt = Boolean(activeExt && activeExt.libId);
   return {
     v: 5,
     uiMode: state.uiMode,
@@ -418,11 +471,12 @@ function buildSnapshot() {
     extPart: state.extPart,
     extSide: state.extSide,
     detailSide: state.detailSide,
-    modelId: state.modelId === "external" ? "mannequin" : state.modelId,
+    modelId: persistSavedExt ? "external" : (state.modelId === "external" ? "mannequin" : state.modelId),
+    lastExtLibId: persistSavedExt ? activeExt.libId : undefined,
     headRatio: Math.round(state.headRatio * 10) / 10,
     bodyType: state.bodyType,
     surfaceStyle: state.surfaceStyle,
-    renderStyle: state.renderStyle === "original" ? "clay" : state.renderStyle,
+    renderStyle: persistSavedExt ? state.renderStyle : (state.renderStyle === "original" ? "clay" : state.renderStyle),
     toonOutline: state.toonOutline,
     showGrid: state.showGrid,
     showCom: state.showCom,
@@ -455,10 +509,23 @@ async function restoreFromStore() {
   if (Array.isArray(savedPoses)) {
     state.customPoses = savedPoses.slice(0, 6);
   }
+  state.extLibrary = await loadLibraryIndex(hostInvoke);
+
+  let pendingRestoreExt = null;
 
   if (saved && typeof saved === "object") {
-    if (saved.modelId && MODEL_MAP[saved.modelId]) {
+    if (saved.modelId === "external" && typeof saved.lastExtLibId === "string" && saved.lastExtLibId) {
+      const hit = state.extLibrary.find((it) => it.id === saved.lastExtLibId);
+      if (hit) {
+        pendingRestoreExt = {
+          item: hit,
+          renderStyle: saved.renderStyle,
+          camera: saved.camera
+        };
+      }
+    } else if (saved.modelId && MODEL_MAP[saved.modelId]) {
       state.modelId = saved.modelId;
+      if (isPrimitiveModel(saved.modelId)) state.lastPrimitiveId = saved.modelId;
     }
     if (typeof saved.headRatio === "number" && Number.isFinite(saved.headRatio)) {
       state.headRatio = resolveProportion(saved.headRatio).ratio;
@@ -569,6 +636,38 @@ async function restoreFromStore() {
   setActiveTab(state.activeTab, false, false);
   setPoseSub(state.poseSub, false);
   syncAllUI();
+
+  if (pendingRestoreExt) {
+    restoreSavedExternalOnBoot(pendingRestoreExt);
+  }
+}
+
+async function restoreSavedExternalOnBoot({ item, renderStyle, camera }) {
+  try {
+    const readRes = await readModelFromLibrary(hostInvoke, item);
+    if (!readRes.ok || !readRes.buffer || userPickedModelSinceBoot) return;
+    const info = await scene.loadExternalModel(item.name, readRes.buffer, {
+      sourceType: "saved",
+      libId: item.id,
+      sizeBytes: item.size,
+      keepRawBuffer: false
+    });
+    if (userPickedModelSinceBoot) return;
+    state.modelId = "external";
+    state.selectedJointId = null;
+    if (renderStyle === "clay" || renderStyle === "toon" || renderStyle === "wireframe" || (renderStyle === "original" && info.hasTextures)) {
+      state.renderStyle = renderStyle;
+    } else {
+      state.renderStyle = info.hasTextures ? "original" : "clay";
+    }
+    scene.setRenderStyle(state.renderStyle);
+    state.selectedExtJointId = info.joints.length ? info.joints[0].id : null;
+    if (camera) {
+      scene.applyCameraSnapshot(camera);
+    }
+    syncAllUI();
+    pushHostStatus();
+  } catch (_) {}
 }
 
 // ---- Host Status & Dual Mode Switching ----
@@ -582,9 +681,49 @@ function pushHostStatus() {
   });
 }
 
+let modeSwitchSeq = 0;
+let modeSwitchFrozen = false;
+let modeSwitchSettleTimer = 0;
+let drawerAnimTimer = 0;
+
+function boostDrawerSlideElements() {
+  const sheet = document.getElementById("inspectorSheet");
+  const hudBottom = document.querySelector(".hud-bottom");
+  if (sheet) sheet.classList.add("is-animating");
+  if (hudBottom) hudBottom.classList.add("is-animating");
+  clearTimeout(drawerAnimTimer);
+  drawerAnimTimer = setTimeout(() => {
+    drawerAnimTimer = 0;
+    if (sheet) sheet.classList.remove("is-animating");
+    if (hudBottom) hudBottom.classList.remove("is-animating");
+  }, 390);
+}
+
 async function applyUiMode(mode, notifyHost = true) {
   state.uiMode = mode === "reference" ? "reference" : "workshop";
   const isRef = state.uiMode === "reference";
+  const seq = ++modeSwitchSeq;
+
+  // Read target inset & viewport geometry BEFORE mutating body classes (zero forced reflow)
+  const targetInset = getInspectorInsetPx(true);
+  const shouldFreeze = !!notifyHost && (!isWindowResizing || modeSwitchFrozen);
+  if (shouldFreeze && !isWindowResizing) {
+    const vpRect = viewportWrap.getBoundingClientRect();
+    clearTimeout(modeSwitchSettleTimer);
+    if (viewportSyncRaf) {
+      cancelAnimationFrame(viewportSyncRaf);
+      viewportSyncRaf = 0;
+    }
+    if (vpRect.width > 0 && vpRect.height > 0) {
+      viewportWrap.style.setProperty("--resize-cw", `${Math.round(vpRect.width)}px`);
+      viewportWrap.style.setProperty("--resize-ch", `${Math.round(vpRect.height)}px`);
+    }
+    isWindowResizing = true;
+    modeSwitchFrozen = true;
+    scene.setResizeSuspended(true);
+    document.body.classList.add("window-resizing");
+  }
+
   document.body.classList.toggle("ref-mode", isRef);
   if (isRef) {
     setOverlaysMenuOpen(false);
@@ -592,27 +731,52 @@ async function applyUiMode(mode, notifyHost = true) {
 
   scene.setSelectedJoint(isRef ? null : state.selectedJointId);
   scene.setHideIkHandles(isRef);
-  scene.setBottomInset(getInspectorInsetPx(), false);
+  scene.setBottomInset(targetInset, false);
   renderJointHudBar();
   updateHudButtons();
 
   if (notifyHost) {
     const target = isRef ? state.refBounds : state.workshopBounds;
     markSelfBounds(target.width, target.height, 360);
-    await hostInvoke("panel.setBounds", {
-      id: PANEL_ID,
-      width: target.width,
-      height: target.height,
-      collapsed: false,
-      persist: true
-    });
+    try {
+      await hostInvoke("panel.setBounds", {
+        id: PANEL_ID,
+        width: target.width,
+        height: target.height,
+        collapsed: false,
+        persist: true
+      });
+    } finally {
+      if (modeSwitchFrozen && seq === modeSwitchSeq) {
+        modeSwitchFrozen = false;
+        isWindowResizing = false;
+        resizeCooldownUntil = performance.now() + 280;
+        document.body.classList.remove("window-resizing");
+        viewportWrap.style.removeProperty("--resize-cw");
+        viewportWrap.style.removeProperty("--resize-ch");
+        scene.setResizeSuspended(false);
+        syncViewportSize(true);
+        requestAnimationFrame(() => syncViewportSize(true));
+        clearTimeout(modeSwitchSettleTimer);
+        modeSwitchSettleTimer = setTimeout(() => syncViewportSize(true), 96);
+        window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+      }
+    }
+    if (seq !== modeSwitchSeq) return;
     pushHostStatus();
-    scheduleSaveState(80);
+    scheduleSaveState(240);
+    return;
   }
   requestAnimationFrame(() => syncViewportSize());
 }
 
 function applyDrawerState(save = true, animate = true) {
+  const canAnim = animate && document.body.classList.contains("motion-ready") && state.uiMode !== "reference";
+  // Read cached inspector height BEFORE toggling body.drawer-collapsed (zero forced reflow)
+  const targetInset = getInspectorInsetPx(true);
+  if (canAnim) {
+    boostDrawerSlideElements();
+  }
   document.body.classList.toggle("drawer-collapsed", !!state.drawerCollapsed);
   const btn = document.getElementById("btnToggleDrawer");
   if (btn) {
@@ -621,9 +785,9 @@ function applyDrawerState(save = true, animate = true) {
     btn.setAttribute("aria-label", label);
   }
   if (hudHelpOpen) renderHudHelpOverlay();
-  const canAnim = animate && document.body.classList.contains("motion-ready") && state.uiMode !== "reference";
-  scene.setBottomInset(getInspectorInsetPx(), canAnim);
-  if (save) scheduleSaveState();
+  scene.setBottomInset(targetInset, canAnim);
+  // Defer persistence until after the 360ms slide finishes when animated
+  if (save) scheduleSaveState(canAnim ? 420 : 320);
 }
 
 function setActiveTab(tabId, allowCollapseToggle = true, save = true) {
@@ -661,11 +825,13 @@ function setPoseSub(subId, save = true) {
       p.classList.toggle("active", p.id === "poseSub-" + subId);
     });
   }
-  if (subId === "joints" && state.modelId === "mannequin" && !state.selectedJointId) {
-    state.selectedJointId = "chest";
-    scene.setSelectedJoint("chest");
-    renderJointHudBar();
-    renderBodyMapSelection();
+  if (subId === "joints" && state.modelId === "mannequin") {
+    if (!state.selectedJointId) {
+      state.selectedJointId = "chest";
+      scene.setSelectedJoint("chest");
+      renderJointHudBar();
+      renderBodyMapSelection();
+    }
     renderJointSliders();
   }
   if (subId === "extremities") {
@@ -1059,6 +1225,27 @@ function updatePoseMorphResetBtn() {
   btn.disabled = arePoseControlsAtDefault(state.activePoseId, state.poseControls);
 }
 
+let morphPadTimer = 0;
+
+function syncMorphGridPadding(hasTray, hasCtrls, controlCount, collapsed, defer = false) {
+  const subPresets = document.getElementById("poseSub-presets");
+  if (!subPresets) return;
+  clearTimeout(morphPadTimer);
+  const apply = () => {
+    morphPadTimer = 0;
+    const isExpanded = hasTray && hasCtrls && !collapsed;
+    const isTall = isExpanded && controlCount > 2;
+    subPresets.classList.toggle("morph-bar", hasTray && (!hasCtrls || collapsed));
+    subPresets.classList.toggle("morph-open", isExpanded && !isTall);
+    subPresets.classList.toggle("morph-open-tall", isTall);
+  };
+  if (defer) {
+    morphPadTimer = setTimeout(apply, 250);
+  } else {
+    apply();
+  }
+}
+
 function applyActivePoseControls() {
   const preset = POSE_PRESETS.find((p) => p.id === state.activePoseId);
   if (!preset) return;
@@ -1068,7 +1255,9 @@ function applyActivePoseControls() {
   }
   state.pose = nextPose;
   scene.setPose(state.pose);
-  renderJointSliders();
+  if (state.poseSub === "joints") {
+    renderJointSliders();
+  }
   updatePoseMorphResetBtn();
 }
 
@@ -1088,18 +1277,22 @@ function renderPoseMorphControls() {
   if (!hasCtrls && !recCam) {
     tray.style.display = "none";
     renderedMorphPoseId = null;
+    syncMorphGridPadding(false, false, 0, false, false);
     return;
   }
 
   const preset = POSE_PRESETS.find((p) => p.id === state.activePoseId);
+  const isCollapsed = hasCtrls ? !!state.morphTrayCollapsed : false;
   tray.style.display = "flex";
   tray.classList.toggle("cam-only", !hasCtrls);
-  tray.classList.toggle("collapsed", hasCtrls ? !!state.morphTrayCollapsed : false);
+  tray.classList.toggle("collapsed", isCollapsed);
+  syncMorphGridPadding(true, hasCtrls, hasCtrls ? controls.length : 0, isCollapsed, false);
   if (titleEl) {
     const mirrorTag = state.poseMirrored ? " · 镜像" : "";
-    titleEl.textContent = preset
+    const nextTitle = preset
       ? `${hasCtrls ? "微调" : "构图"} · ${preset.name}${mirrorTag}`
       : "动作微调";
+    if (titleEl.textContent !== nextTitle) titleEl.textContent = nextTitle;
   }
   if (camBtn) {
     camBtn.style.display = recCam ? "" : "none";
@@ -1111,11 +1304,12 @@ function renderPoseMorphControls() {
 
   if (!hasCtrls) {
     renderedMorphPoseId = null;
-    grid.innerHTML = "";
+    if (grid.childElementCount > 0) grid.innerHTML = "";
     return;
   }
 
-  if (countEl) countEl.textContent = String(controls.length);
+  const countStr = String(controls.length);
+  if (countEl && countEl.textContent !== countStr) countEl.textContent = countStr;
   grid.classList.toggle("cols-1", controls.length === 1);
 
   state.poseControls = normalizePoseControlValues(state.activePoseId, state.poseControls);
@@ -1217,77 +1411,132 @@ function renderPoseMorphControls() {
   updatePoseMorphResetBtn();
 }
 
+const POSE_PRESET_MAP = new Map(POSE_PRESETS.map((p) => [p.id, p]));
+let poseGridClickBound = false;
+let poseRenderToken = 0;
+let poseRenderRaf = 0;
+
+function createPosePresetTile(p) {
+  const btn = document.createElement("button");
+  const withMorph = hasPoseControls(p.id);
+  btn.className = "tile tile--pose"
+    + (withMorph ? " has-morph" : "")
+    + (state.activePoseId === p.id ? " active" : "");
+  btn.dataset.poseId = p.id;
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "pose-ico-wrap";
+  iconWrap.innerHTML = buildPoseIconSvg(p.pose, p.id);
+  const labelEl = document.createElement("span");
+  labelEl.className = "pose-label";
+  labelEl.textContent = p.name;
+  btn.appendChild(iconWrap);
+  btn.appendChild(labelEl);
+  btn.title = withMorph
+    ? `${p.name}（含 ${getPoseControls(p.id).length} 项联动微调）`
+    : p.name;
+  return btn;
+}
+
+function handlePosePresetClick(p) {
+  pushPoseUndo();
+  const scope = state.poseScope || "full";
+  const targetExt = getPoseDefaultExtremities(p.id);
+  if (scope === "upper" || scope === "lower") {
+    state.activePoseId = "custom";
+    state.poseMirrored = false;
+    state.pose = mergePoseByScope(state.pose, p.pose, scope);
+    if (scope === "upper") {
+      state.extremities = normalizeExtremities({
+        ...state.extremities,
+        lHand: targetExt.lHand,
+        rHand: targetExt.rHand
+      });
+    } else {
+      state.extremities = normalizeExtremities({
+        ...state.extremities,
+        lFoot: targetExt.lFoot,
+        rFoot: targetExt.rFoot
+      });
+    }
+    showToast(`已混搭${scope === "upper" ? "上半身" : "下半身"}：${p.name}`, 1200);
+  } else {
+    state.activePoseId = p.id;
+    state.poseMirrored = false;
+    state.poseControls = getDefaultPoseControlValues(p.id);
+    state.pose = normalizePose(p.pose);
+    state.extremities = normalizeExtremities(targetExt);
+  }
+  scene.setPose(state.pose);
+  scene.setExtremities(state.extremities);
+  syncPosePresetActive();
+  renderPoseMorphControls();
+  renderExtremityControls();
+  renderCustomPoses();
+  renderJointSliders();
+  scheduleSaveState();
+}
+
 function renderPosePresets() {
   const wrap = document.getElementById("posePresetGrid");
+  if (!wrap) return;
+  if (!poseGridClickBound) {
+    poseGridClickBound = true;
+    wrap.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tile--pose");
+      if (!btn || !wrap.contains(btn)) return;
+      const p = POSE_PRESET_MAP.get(btn.dataset.poseId);
+      if (p) handlePosePresetClick(p);
+    });
+  }
+
   if (renderedPoseCat === state.poseCat && wrap.children.length > 0) {
     syncPosePresetActive();
     renderPoseMorphControls();
     return;
   }
+
   renderedPoseCat = state.poseCat;
-  wrap.innerHTML = "";
+  if (poseRenderRaf) {
+    cancelAnimationFrame(poseRenderRaf);
+    poseRenderRaf = 0;
+  }
+  const token = ++poseRenderToken;
   const list = state.poseCat === "all"
     ? POSE_PRESETS
     : POSE_PRESETS.filter((p) => p.cat === state.poseCat);
 
-  for (const p of list) {
-    const btn = document.createElement("button");
-    const withMorph = hasPoseControls(p.id);
-    btn.className = "tile tile--pose"
-      + (withMorph ? " has-morph" : "")
-      + (state.activePoseId === p.id ? " active" : "");
-    btn.dataset.poseId = p.id;
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "pose-ico-wrap";
-    iconWrap.innerHTML = buildPoseIconSvg(p.pose, p.id);
-    const labelEl = document.createElement("span");
-    labelEl.className = "pose-label";
-    labelEl.textContent = p.name;
-    btn.appendChild(iconWrap);
-    btn.appendChild(labelEl);
-    btn.title = withMorph
-      ? `${p.name}（含 ${getPoseControls(p.id).length} 项联动微调）`
-      : p.name;
-    btn.addEventListener("click", () => {
-      pushPoseUndo();
-      const scope = state.poseScope || "full";
-      const targetExt = getPoseDefaultExtremities(p.id);
-      if (scope === "upper" || scope === "lower") {
-        state.activePoseId = "custom";
-        state.poseMirrored = false;
-        state.pose = mergePoseByScope(state.pose, p.pose, scope);
-        if (scope === "upper") {
-          state.extremities = normalizeExtremities({
-            ...state.extremities,
-            lHand: targetExt.lHand,
-            rHand: targetExt.rHand
-          });
-        } else {
-          state.extremities = normalizeExtremities({
-            ...state.extremities,
-            lFoot: targetExt.lFoot,
-            rFoot: targetExt.rFoot
-          });
-        }
-        showToast(`已混搭${scope === "upper" ? "上半身" : "下半身"}：${p.name}`, 1200);
-      } else {
-        state.activePoseId = p.id;
-        state.poseMirrored = false;
-        state.poseControls = getDefaultPoseControlValues(p.id);
-        state.pose = normalizePose(p.pose);
-        state.extremities = normalizeExtremities(targetExt);
-      }
-      scene.setPose(state.pose);
-      scene.setExtremities(state.extremities);
-      syncPosePresetActive();
-      renderPoseMorphControls();
-      renderExtremityControls();
-      renderCustomPoses();
-      renderJointSliders();
-      scheduleSaveState();
-    });
-    wrap.appendChild(btn);
+  wrap.dataset.renderKey = `${state.poseCat}:${list.length}`;
+  wrap.innerHTML = "";
+
+  // Render visible first screen synchronously (18 tiles = 6 rows) so initial
+  // expand/re-open paints immediately, then stream remaining off-screen SVGs in rAF chunks.
+  const FIRST_BATCH = 18;
+  const CHUNK_SIZE = 24;
+  const firstEnd = Math.min(list.length, FIRST_BATCH);
+  const firstFrag = document.createDocumentFragment();
+  for (let i = 0; i < firstEnd; i++) {
+    firstFrag.appendChild(createPosePresetTile(list[i]));
   }
+  wrap.appendChild(firstFrag);
+
+  if (firstEnd < list.length) {
+    let cursor = firstEnd;
+    const pumpChunk = () => {
+      poseRenderRaf = 0;
+      if (token !== poseRenderToken) return;
+      const end = Math.min(list.length, cursor + CHUNK_SIZE);
+      const frag = document.createDocumentFragment();
+      for (; cursor < end; cursor++) {
+        frag.appendChild(createPosePresetTile(list[cursor]));
+      }
+      wrap.appendChild(frag);
+      if (cursor < list.length) {
+        poseRenderRaf = requestAnimationFrame(pumpChunk);
+      }
+    };
+    poseRenderRaf = requestAnimationFrame(pumpChunk);
+  }
+
   renderPoseMorphControls();
 }
 
@@ -1317,6 +1566,7 @@ function renderExtremityControls() {
   const catWrap = document.getElementById("extCatStrip");
   if (catWrap) {
     catWrap.innerHTML = "";
+    const catFrag = document.createDocumentFragment();
     for (const c of cats) {
       const count = c.id === "all" ? presets.length : presets.filter((p) => p.cat === c.id).length;
       const btn = document.createElement("button");
@@ -1329,8 +1579,9 @@ function renderExtremityControls() {
         if (g) g.scrollTop = 0;
         renderExtremityControls();
       });
-      catWrap.appendChild(btn);
+      catFrag.appendChild(btn);
     }
+    catWrap.appendChild(catFrag);
   }
 
   const gridWrap = document.getElementById("extPresetGrid");
@@ -1341,6 +1592,7 @@ function renderExtremityControls() {
   const sideMode = isDetailModel ? state.detailSide : state.extSide;
   const suffix = isHand ? "Hand" : "Foot";
 
+  const gridFrag = document.createDocumentFragment();
   for (const p of list) {
     const isActive = sideMode === "both"
       ? (state.extremities["l" + suffix] === p.id && state.extremities["r" + suffix] === p.id)
@@ -1372,8 +1624,9 @@ function renderExtremityControls() {
       renderJointSliders();
       scheduleSaveState();
     });
-    gridWrap.appendChild(btn);
+    gridFrag.appendChild(btn);
   }
+  gridWrap.appendChild(gridFrag);
 }
 
 function renderBodyMapSelection() {
@@ -1574,6 +1827,14 @@ function renderExternalPoseControls() {
     return;
   }
   extSec.style.display = "flex";
+
+  const titleEl = document.getElementById("extPoseTitle");
+  if (titleEl) {
+    const info = scene.getExternalInfo();
+    titleEl.textContent = info
+      ? `外部骨骼 · ${extJoints.length} 项 (${info.format})`
+      : `外部模型骨骼 · ${extJoints.length} 项`;
+  }
 
   if (!extJoints.some((j) => j.id === state.selectedExtJointId)) {
     state.selectedExtJointId = extJoints[0].id;
@@ -2058,68 +2319,213 @@ function syncLightSliders() {
 
 // ---- Pane 3: MODEL & FULL HEAD-TO-BODY RATIO EXPANSION ----
 
+let renderedModelGridHasExt = null;
+
+function selectBuiltInModel(targetId) {
+  userPickedModelSinceBoot = true;
+  state.modelId = targetId;
+  if (isPrimitiveModel(targetId)) {
+    state.lastPrimitiveId = targetId;
+  }
+  if (state.renderStyle === "original") state.renderStyle = "clay";
+  scene.setModel(targetId, true);
+  if (targetId === "mannequin") {
+    scene.setPose(state.pose);
+    scene.setExtremities(state.extremities);
+    scene.setSelectedJoint(state.selectedJointId);
+  } else {
+    state.selectedJointId = null;
+    if (targetId === "hand" || targetId === "foot") {
+      scene.setDetailSide(state.detailSide, false);
+      scene.setExtremities(state.extremities);
+    } else if (targetId === "cloth") {
+      scene.setClothState(state.cloth, { warmUp: true });
+    }
+  }
+  syncAllUI();
+  pushHostStatus();
+  scheduleSaveState();
+}
+
 function renderModelGrid() {
   const wrap = document.getElementById("modelGrid");
-  wrap.innerHTML = "";
-
-  for (const m of MODEL_DEFS) {
-    const btn = document.createElement("button");
-    btn.className = "tile" + (state.modelId === m.id ? " active" : "");
-    btn.textContent = m.short;
-    btn.title = m.name;
-    btn.addEventListener("click", () => {
-      state.modelId = m.id;
-      if (state.renderStyle === "original") state.renderStyle = "clay";
-      scene.setModel(m.id, true);
-      if (m.id === "mannequin") {
-        scene.setPose(state.pose);
-        scene.setExtremities(state.extremities);
-        scene.setSelectedJoint(state.selectedJointId);
-      } else {
-        state.selectedJointId = null;
-        if (m.id === "hand" || m.id === "foot") {
-          scene.setDetailSide(state.detailSide, false);
-          scene.setExtremities(state.extremities);
-        } else if (m.id === "cloth") {
-          scene.setClothState(state.cloth, { warmUp: true });
-        }
-      }
-      syncAllUI();
-      pushHostStatus();
-      scheduleSaveState();
-    });
-    wrap.appendChild(btn);
-  }
-
+  if (!wrap) return;
   const extInfo = scene.getExternalInfo();
-  if (extInfo) {
-    const extBtn = document.createElement("button");
-    extBtn.className = "tile" + (state.modelId === "external" ? " active" : "");
-    extBtn.textContent = "外部";
-    extBtn.title = `切换外部模型：${extInfo.fileName}`;
-    extBtn.addEventListener("click", () => {
-      state.modelId = "external";
-      state.selectedJointId = null;
-      scene.setModel("external", true);
-      syncAllUI();
-      pushHostStatus();
-    });
-    wrap.appendChild(extBtn);
+  const hasExt = Boolean(extInfo);
+  const savedCount = state.extLibrary.length;
+  const activeCatId = isPrimitiveModel(state.modelId) ? "primitive" : state.modelId;
+
+  // Rebuild buttons only when external slot presence changes; otherwise toggle .active in-place for smooth glider
+  if (renderedModelGridHasExt !== hasExt || wrap.querySelectorAll(":scope > button").length === 0) {
+    renderedModelGridHasExt = hasExt;
+    wrap.querySelectorAll(":scope > button").forEach((b) => b.remove());
+
+    for (const cat of TOP_MODEL_CATEGORIES) {
+      const btn = document.createElement("button");
+      btn.className = "tile";
+      btn.dataset.modelCat = cat.id;
+      btn.textContent = cat.short;
+      btn.title = cat.name;
+      btn.addEventListener("click", () => {
+        const targetId = cat.id === "primitive" ? (state.lastPrimitiveId || "cube") : cat.id;
+        if (state.modelId === targetId) return;
+        selectBuiltInModel(targetId);
+      });
+      wrap.appendChild(btn);
+    }
+
+    if (hasExt) {
+      const extBtn = document.createElement("button");
+      extBtn.className = "tile";
+      extBtn.dataset.modelCat = "external";
+      extBtn.textContent = "外部";
+      extBtn.addEventListener("click", () => {
+        if (state.modelId === "external") return;
+        userPickedModelSinceBoot = true;
+        state.modelId = "external";
+        state.selectedJointId = null;
+        scene.setModel("external", true);
+        syncAllUI();
+        pushHostStatus();
+        scheduleSaveState();
+      });
+      wrap.appendChild(extBtn);
+    }
+
+    const importBtn = document.createElement("button");
+    importBtn.className = "tile tile--dashed" + (hasExt ? "" : " tile--span2");
+    importBtn.dataset.action = "import";
+    importBtn.addEventListener("click", () => setExtModalOpen(true));
+    wrap.appendChild(importBtn);
   }
 
-  const importBtn = document.createElement("button");
-  importBtn.className = "tile tile--dashed" + (extInfo ? "" : " tile--span2");
-  importBtn.textContent = extInfo ? "+ 导入" : "+ 导入模型";
-  importBtn.title = "导入本地 .glb / .vrm / .obj 模型";
-  importBtn.addEventListener("click", triggerExternalImport);
-  wrap.appendChild(importBtn);
+  const extCount = scene.getExternalModels().length;
+  wrap.querySelectorAll(":scope > button[data-model-cat]").forEach((btn) => {
+    const isAct = btn.dataset.modelCat === activeCatId;
+    btn.classList.toggle("active", isAct);
+    if (btn.dataset.modelCat === "external" && extInfo) {
+      btn.textContent = extCount > 1 ? `外部 ${extCount}` : "外部";
+      btn.title = `切换外部模型：${extInfo.fileName}`;
+    }
+  });
+
+  const importActionBtn = wrap.querySelector(':scope > button[data-action="import"]');
+  if (importActionBtn) {
+    if (hasExt) {
+      importActionBtn.textContent = savedCount > 0 ? `模型库 ${savedCount}` : "+ 导入";
+    } else {
+      importActionBtn.textContent = savedCount > 0 ? `外部库 (${savedCount}) / 导入` : "+ 导入模型";
+    }
+    importActionBtn.title = "打开外部模型导入与管理窗口（支持临时打开或存入本地库）";
+  }
+
+  renderExternalModelSection();
+  if (extModalOpen) renderExtLibModal();
+}
+
+function renderExternalModelSection() {
+  const sec = document.getElementById("externalModelSection");
+  if (!sec) return;
+  const models = scene.getExternalModels();
+  const extInfo = scene.getExternalInfo();
+  const show = state.modelId === "external" && Boolean(extInfo) && models.length > 0;
+  sec.style.display = show ? "flex" : "none";
+  if (!show) return;
+
+  const titleEl = document.getElementById("extLibTitle");
+  if (titleEl) {
+    const tag = extInfo.sourceType === "saved" ? "已入库" : "临时";
+    titleEl.textContent = models.length > 1 ? `外部模型 (${models.length}/6 · ${tag})` : `外部模型 · ${tag}`;
+  }
+
+  const btnToPose = document.getElementById("btnExtToPose");
+  if (btnToPose) {
+    btnToPose.style.display = extInfo.jointCount > 0 ? "" : "none";
+  }
+
+  const listWrap = document.getElementById("extModelList");
+  if (listWrap) {
+    listWrap.innerHTML = "";
+    for (const m of models) {
+      const btn = document.createElement("button");
+      btn.className = "tile tile--sm" + (m.active ? " active" : "");
+      const baseName = String(m.fileName || "model").replace(/\.[^.]+$/, "");
+      const dotCls = m.sourceType === "saved" ? "ext-src-dot ext-src-dot--saved" : "ext-src-dot";
+      btn.innerHTML = `<span class="${dotCls}"></span><span class="ext-fmt-tag">${m.format}</span><span class="pose-label"></span>`;
+      btn.querySelector(".pose-label").textContent = baseName;
+      const srcLabel = m.sourceType === "saved" ? "已存库" : "临时内存";
+      btn.title = `${m.fileName} (${m.format} · ${srcLabel} · ${m.meshCount} 网格 · ${m.jointCount} 骨骼)`;
+      btn.addEventListener("click", () => {
+        if (m.active) return;
+        userPickedModelSinceBoot = true;
+        scene.selectExternalModel(m.id, true);
+        const nextInfo = scene.getExternalInfo();
+        state.renderStyle = nextInfo && nextInfo.hasTextures ? "original" : "clay";
+        scene.setRenderStyle(state.renderStyle);
+        const joints = scene.getExternalJoints();
+        state.selectedExtJointId = joints.length ? joints[0].id : null;
+        syncAllUI();
+        pushHostStatus();
+        scheduleSaveState();
+      });
+      listWrap.appendChild(btn);
+    }
+  }
 
   const extBar = document.getElementById("externalModelInfo");
-  if (extInfo) {
-    extBar.style.display = "";
-    extBar.textContent = `已载入：${extInfo.fileName}（${extInfo.meshCount} 网格 · ${extInfo.jointCount} 骨骼）`;
-  } else {
-    extBar.style.display = "none";
+  if (extBar) {
+    const texNote = extInfo.hasTextures ? "含贴图" : "无贴图";
+    const sizePart = extInfo.sizeBytes > 0 ? ` · ${formatBytes(extInfo.sizeBytes)}` : "";
+    extBar.textContent = `${extInfo.fileName} · ${extInfo.format}${sizePart} · ${extInfo.meshCount} 网格 · ${extInfo.jointCount} 骨骼 · ${texNote}`;
+  }
+
+  const slScale = document.getElementById("slExtScale");
+  const valScale = document.getElementById("valExtScale");
+  if (slScale) slScale.value = String(extInfo.scale);
+  if (valScale) valScale.textContent = `${Number(extInfo.scale).toFixed(2)}×`;
+
+  const slRotY = document.getElementById("slExtRotY");
+  const valRotY = document.getElementById("valExtRotY");
+  if (slRotY) slRotY.value = String(Math.round(extInfo.rotY));
+  if (valRotY) valRotY.textContent = `${Math.round(extInfo.rotY)}°`;
+}
+
+function renderPrimitiveConfig() {
+  const sec = document.getElementById("primitiveConfigSection");
+  if (!sec) return;
+  const isPrim = isPrimitiveModel(state.modelId);
+  sec.style.display = isPrim ? "flex" : "none";
+  if (!isPrim) return;
+
+  const shapeWrap = document.getElementById("primitiveShapeGrid");
+  if (shapeWrap && shapeWrap.querySelectorAll(":scope > .seg-btn").length === 0) {
+    for (const pid of PRIMITIVE_IDS) {
+      const def = MODEL_MAP[pid];
+      if (!def) continue;
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.prim = pid;
+      btn.textContent = def.short;
+      btn.title = def.name;
+      btn.addEventListener("click", () => {
+        if (state.modelId === pid) return;
+        selectBuiltInModel(pid);
+      });
+      shapeWrap.appendChild(btn);
+    }
+  }
+  if (shapeWrap) {
+    shapeWrap.querySelectorAll(":scope > .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.prim === state.modelId);
+    });
+  }
+
+  const primHint = PRIMITIVE_HINTS[state.modelId];
+  if (primHint) {
+    const tEl = document.getElementById("primitiveHintTitle");
+    const dEl = document.getElementById("primitiveHintDesc");
+    if (tEl) tEl.textContent = primHint.title;
+    if (dEl) dEl.textContent = primHint.desc;
   }
 }
 
@@ -2133,22 +2539,14 @@ function fitStyleToRatio(ratio) {
   return true;
 }
 
+let renderedSurfaceMode = null;
+
 function renderMannequinConfig() {
+  renderPrimitiveConfig();
+
   const sec = document.getElementById("mannequinConfigSection");
   const propRow = document.getElementById("proportionRow");
   const detailSideRow = document.getElementById("detailSideRow");
-  const primCard = document.getElementById("primitiveHintCard");
-  const primHint = PRIMITIVE_HINTS[state.modelId];
-
-  if (primCard) {
-    primCard.style.display = primHint ? "flex" : "none";
-    if (primHint) {
-      const tEl = document.getElementById("primitiveHintTitle");
-      const dEl = document.getElementById("primitiveHintDesc");
-      if (tEl) tEl.textContent = primHint.title;
-      if (dEl) dEl.textContent = primHint.desc;
-    }
-  }
 
   const isDetailModel = state.modelId === "hand" || state.modelId === "foot";
   const isMannequin = state.modelId === "mannequin";
@@ -2161,7 +2559,7 @@ function renderMannequinConfig() {
     detailSideRow.style.display = isDetailModel ? "flex" : "none";
     if (isDetailModel) {
       const isHand = state.modelId === "hand";
-      document.getElementById("detailSideLabel").textContent = isHand ? "左右" : "左右";
+      document.getElementById("detailSideLabel").textContent = "左右";
       document.querySelectorAll("#detailSideGrid .seg-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.side === state.detailSide);
         b.textContent = b.dataset.side === "l" ? (isHand ? "左手" : "左脚") : (isHand ? "右手" : "右脚");
@@ -2173,90 +2571,127 @@ function renderMannequinConfig() {
   document.getElementById("proportionReadout").textContent = `${state.headRatio.toFixed(1)} 头 · ${pDef.desc}`;
   document.getElementById("slHeadRatio").value = String(Math.max(2.8, Math.min(8.0, state.headRatio)));
 
-  // All 8 expanded head-to-body ratio presets (2.8 to 8.0)
+  // All 8 expanded head-to-body ratio presets (reuse buttons in-place for smooth glider)
   const pWrap = document.getElementById("proportionGrid");
-  pWrap.innerHTML = "";
-  for (const p of PROPORTION_PRESETS) {
-    const btn = document.createElement("button");
-    const isActive = Math.abs(state.headRatio - p.ratio) < 0.05;
-    btn.className = "tile tile--sm" + (isActive ? " active" : "");
-    btn.textContent = p.ratio.toFixed(1);
-    btn.title = `${p.name} · ${p.desc}`;
-    btn.addEventListener("click", () => {
-      state.headRatio = p.ratio;
-      scene.setMannequinConfig({ headRatio: p.ratio }, true);
-      fitStyleToRatio(p.ratio);
-      scene.setPose(state.pose);
-      scene.setSelectedJoint(state.selectedJointId);
-      renderMannequinConfig();
-      pushHostStatus();
-      scheduleSaveState();
+  if (pWrap && pWrap.querySelectorAll(":scope > .tile--sm").length === 0) {
+    for (const p of PROPORTION_PRESETS) {
+      const btn = document.createElement("button");
+      btn.className = "tile tile--sm";
+      btn.dataset.ratio = String(p.ratio);
+      btn.textContent = p.ratio.toFixed(1);
+      btn.title = `${p.name} · ${p.desc}`;
+      btn.addEventListener("click", () => {
+        state.headRatio = p.ratio;
+        scene.setMannequinConfig({ headRatio: p.ratio }, true);
+        fitStyleToRatio(p.ratio);
+        scene.setPose(state.pose);
+        scene.setSelectedJoint(state.selectedJointId);
+        renderMannequinConfig();
+        pushHostStatus();
+        scheduleSaveState();
+      });
+      pWrap.appendChild(btn);
+    }
+  }
+  if (pWrap) {
+    pWrap.querySelectorAll(":scope > .tile--sm").forEach((btn) => {
+      const r = Number(btn.dataset.ratio);
+      btn.classList.toggle("active", Math.abs(state.headRatio - r) < 0.05);
     });
-    pWrap.appendChild(btn);
   }
 
   const bWrap = document.getElementById("bodyTypeGrid");
-  bWrap.innerHTML = "";
-  for (const b of BODY_TYPE_PRESETS) {
-    const btn = document.createElement("button");
-    btn.className = "seg-btn" + (state.bodyType === b.id ? " active" : "");
-    btn.textContent = b.name;
-    btn.addEventListener("click", () => {
-      state.bodyType = b.id;
-      scene.setMannequinConfig({ bodyType: b.id }, false);
-      scene.setPose(state.pose);
-      scene.setSelectedJoint(state.selectedJointId);
-      renderMannequinConfig();
-      scheduleSaveState();
+  if (bWrap && bWrap.querySelectorAll(":scope > .seg-btn").length === 0) {
+    for (const b of BODY_TYPE_PRESETS) {
+      const btn = document.createElement("button");
+      btn.className = "seg-btn";
+      btn.dataset.bodyType = b.id;
+      btn.textContent = b.name;
+      btn.addEventListener("click", () => {
+        state.bodyType = b.id;
+        scene.setMannequinConfig({ bodyType: b.id }, false);
+        scene.setPose(state.pose);
+        scene.setSelectedJoint(state.selectedJointId);
+        renderMannequinConfig();
+        scheduleSaveState();
+      });
+      bWrap.appendChild(btn);
+    }
+  }
+  if (bWrap) {
+    bWrap.querySelectorAll(":scope > .seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.bodyType === state.bodyType);
     });
-    bWrap.appendChild(btn);
   }
 
   const sLabel = document.getElementById("surfaceStyleLabel");
   if (sLabel) sLabel.textContent = isMannequin ? "结构" : "表面";
 
   const sWrap = document.getElementById("surfaceStyleGrid");
-  sWrap.innerHTML = "";
-  if (isMannequin) {
-    for (const s of MODEL_STYLES) {
-      const btn = document.createElement("button");
-      const allowed = isStyleAllowedForRatio(s.id, state.headRatio);
-      btn.className = "seg-btn" + (state.surfaceStyle === s.id ? " active" : "") + (allowed ? "" : " is-disabled");
-      btn.textContent = s.short;
-      btn.title = allowed ? `${s.name} · ${s.desc}` : `${s.name} · 仅适合 ${s.minRatio} 头身以上`;
-      btn.setAttribute("aria-disabled", allowed ? "false" : "true");
-      btn.addEventListener("click", () => {
-        if (!allowed) {
-          showToast(`${s.name}仅适合 ${s.minRatio} 头身以上`);
-          return;
-        }
-        state.surfaceStyle = s.id;
-        scene.setMannequinConfig({ surfaceStyle: s.id }, false);
-        scene.setPose(state.pose);
-        scene.setSelectedJoint(state.selectedJointId);
-        renderMannequinConfig();
-        scheduleSaveState();
-      });
-      sWrap.appendChild(btn);
+  const nextSurfaceMode = isMannequin ? "mannequin" : "detail";
+  if (sWrap && renderedSurfaceMode !== nextSurfaceMode) {
+    renderedSurfaceMode = nextSurfaceMode;
+    sWrap.querySelectorAll(":scope > .seg-btn").forEach((b) => b.remove());
+    if (isMannequin) {
+      for (const s of MODEL_STYLES) {
+        const btn = document.createElement("button");
+        btn.className = "seg-btn";
+        btn.dataset.surfaceStyle = s.id;
+        btn.textContent = s.short;
+        btn.addEventListener("click", () => {
+          const allowed = isStyleAllowedForRatio(s.id, state.headRatio);
+          if (!allowed) {
+            showToast(`${s.name}仅适合 ${s.minRatio} 头身以上`);
+            return;
+          }
+          state.surfaceStyle = s.id;
+          scene.setMannequinConfig({ surfaceStyle: s.id }, false);
+          scene.setPose(state.pose);
+          scene.setSelectedJoint(state.selectedJointId);
+          renderMannequinConfig();
+          scheduleSaveState();
+        });
+        sWrap.appendChild(btn);
+      }
+    } else {
+      const detailStyles = [
+        { id: "smooth", label: "光滑素体" },
+        { id: "planar", label: "解剖块面" }
+      ];
+      for (const ds of detailStyles) {
+        const btn = document.createElement("button");
+        btn.className = "seg-btn";
+        btn.dataset.surfaceStyle = ds.id;
+        btn.textContent = ds.label;
+        btn.addEventListener("click", () => {
+          state.surfaceStyle = ds.id;
+          scene.setMannequinConfig({ surfaceStyle: ds.id }, false);
+          renderMannequinConfig();
+          scheduleSaveState();
+        });
+        sWrap.appendChild(btn);
+      }
     }
-  } else {
-    // Standalone head / hand / foot models genuinely switch between smooth & planar shading geometry
-    const isFlat = resolveStyle(state.surfaceStyle).flat;
-    const detailStyles = [
-      { id: "smooth", label: "光滑素体", active: !isFlat },
-      { id: "planar", label: "解剖块面", active: isFlat }
-    ];
-    for (const ds of detailStyles) {
-      const btn = document.createElement("button");
-      btn.className = "seg-btn" + (ds.active ? " active" : "");
-      btn.textContent = ds.label;
-      btn.addEventListener("click", () => {
-        state.surfaceStyle = ds.id;
-        scene.setMannequinConfig({ surfaceStyle: ds.id }, false);
-        renderMannequinConfig();
-        scheduleSaveState();
+  }
+  if (sWrap) {
+    if (isMannequin) {
+      sWrap.querySelectorAll(":scope > .seg-btn").forEach((btn) => {
+        const sid = btn.dataset.surfaceStyle;
+        const s = MODEL_STYLES.find((x) => x.id === sid);
+        const allowed = isStyleAllowedForRatio(sid, state.headRatio);
+        btn.classList.toggle("active", state.surfaceStyle === sid);
+        btn.classList.toggle("is-disabled", !allowed);
+        btn.setAttribute("aria-disabled", allowed ? "false" : "true");
+        if (s) {
+          btn.title = allowed ? `${s.name} · ${s.desc}` : `${s.name} · 仅适合 ${s.minRatio} 头身以上`;
+        }
       });
-      sWrap.appendChild(btn);
+    } else {
+      const isFlat = resolveStyle(state.surfaceStyle).flat;
+      sWrap.querySelectorAll(":scope > .seg-btn").forEach((btn) => {
+        const active = btn.dataset.surfaceStyle === "planar" ? isFlat : !isFlat;
+        btn.classList.toggle("active", active);
+      });
     }
   }
 }
@@ -2631,22 +3066,29 @@ function renderStampControls() {
   document.getElementById("valStampOpacity").textContent = `${state.stamp.opacity}%`;
 
   const dotsWrap = document.getElementById("colorLabelDots");
-  dotsWrap.innerHTML = "";
-  for (const c of LAYER_COLORS) {
-    const dot = document.createElement("button");
-    dot.className = "color-dot" + (c.hex ? "" : " is-none") + (state.stamp.colorLabel === c.id ? " active" : "");
-    if (c.hex) {
-      dot.style.background = c.hex;
-    } else {
-      dot.textContent = "无";
+  if (dotsWrap && dotsWrap.childElementCount === 0) {
+    for (const c of LAYER_COLORS) {
+      const dot = document.createElement("button");
+      dot.className = "color-dot" + (c.hex ? "" : " is-none");
+      dot.dataset.colorId = String(c.id);
+      if (c.hex) {
+        dot.style.background = c.hex;
+      } else {
+        dot.textContent = "无";
+      }
+      dot.title = c.label;
+      dot.addEventListener("click", () => {
+        state.stamp.colorLabel = c.id;
+        renderStampControls();
+        scheduleSaveState();
+      });
+      dotsWrap.appendChild(dot);
     }
-    dot.title = c.label;
-    dot.addEventListener("click", () => {
-      state.stamp.colorLabel = c.id;
-      renderStampControls();
-      scheduleSaveState();
+  }
+  if (dotsWrap) {
+    dotsWrap.querySelectorAll(".color-dot").forEach((dot) => {
+      dot.classList.toggle("active", Number(dot.dataset.colorId) === state.stamp.colorLabel);
     });
-    dotsWrap.appendChild(dot);
   }
 
   document.querySelectorAll("#resGrid .seg-btn").forEach((b) => {
@@ -2775,6 +3217,7 @@ document.addEventListener("pointerdown", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (extModalOpen && !extModalBusy) setExtModalOpen(false);
     if (hudHelpOpen) setHudHelpOpen(false);
     if (overlaysMenuOpen) setOverlaysMenuOpen(false);
   }
@@ -3107,9 +3550,15 @@ document.getElementById("btnApplyPoseCam").addEventListener("click", () => {
 });
 
 document.getElementById("btnToggleMorphTray").addEventListener("click", () => {
-  if (!hasPoseControls(state.activePoseId)) return;
+  const controls = getPoseControls(state.activePoseId);
+  if (!Array.isArray(controls) || controls.length === 0) return;
   state.morphTrayCollapsed = !state.morphTrayCollapsed;
-  renderPoseMorphControls();
+  const tray = document.getElementById("poseMorphTray");
+  if (tray) {
+    tray.classList.toggle("collapsed", state.morphTrayCollapsed);
+  }
+  // Defer grid padding update until after the 240ms GPU transform completes -> zero reflow during flight
+  syncMorphGridPadding(true, true, controls.length, state.morphTrayCollapsed, true);
   scheduleSaveState();
 });
 
@@ -3203,11 +3652,77 @@ document.getElementById("btnSwitchMannequin").addEventListener("click", () => {
   scheduleSaveState();
 });
 
+const btnResetOneExtBoneEl = document.getElementById("btnResetOneExtBone");
+if (btnResetOneExtBoneEl) {
+  btnResetOneExtBoneEl.addEventListener("click", () => {
+    if (!state.selectedExtJointId) return;
+    scene.resetExternalBone(state.selectedExtJointId);
+    renderExternalPoseControls();
+    showToast("已归零当前外部骨骼", 1000);
+  });
+}
+
 document.getElementById("btnResetExternalPose").addEventListener("click", () => {
   scene.resetExternalPose();
   renderExternalPoseControls();
-  showToast("已重置外部骨骼", 1100);
+  showToast("已重置全部外部骨骼", 1100);
 });
+
+const btnOpenExtModalEl = document.getElementById("btnOpenExtModal");
+if (btnOpenExtModalEl) {
+  btnOpenExtModalEl.addEventListener("click", () => setExtModalOpen(true));
+}
+
+const btnExtToPoseEl = document.getElementById("btnExtToPose");
+if (btnExtToPoseEl) {
+  btnExtToPoseEl.addEventListener("click", () => setActiveTab("pose", false, true));
+}
+
+const btnExtResetXformEl = document.getElementById("btnExtResetXform");
+if (btnExtResetXformEl) {
+  btnExtResetXformEl.addEventListener("click", () => {
+    scene.resetExternalTransform();
+    renderExternalModelSection();
+    showToast("已恢复外部模型默认缩放与朝向", 1100);
+  });
+}
+
+const btnExtDeleteCurEl = document.getElementById("btnExtDeleteCur");
+if (btnExtDeleteCurEl) {
+  btnExtDeleteCurEl.addEventListener("click", () => {
+    const info = scene.getExternalInfo();
+    if (!info) return;
+    unloadExternalFromScene(info.id);
+    const note = info.sourceType === "saved" ? `已退出当前视图（模型库中仍保留）` : `已移除：${info.fileName}`;
+    showToast(note, 1400);
+  });
+}
+
+const slExtScaleEl = document.getElementById("slExtScale");
+const valExtScaleEl = document.getElementById("valExtScale");
+if (slExtScaleEl) {
+  const applyScale = (v) => {
+    scene.setExternalTransform({ scale: v });
+    slExtScaleEl.value = String(v);
+    if (valExtScaleEl) valExtScaleEl.textContent = `${Number(v).toFixed(2)}×`;
+  };
+  slExtScaleEl.addEventListener("input", () => applyScale(Number(slExtScaleEl.value)));
+  slExtScaleEl.addEventListener("dblclick", () => applyScale(1));
+  if (valExtScaleEl) valExtScaleEl.addEventListener("click", () => applyScale(1));
+}
+
+const slExtRotYEl = document.getElementById("slExtRotY");
+const valExtRotYEl = document.getElementById("valExtRotY");
+if (slExtRotYEl) {
+  const applyRotY = (v) => {
+    scene.setExternalTransform({ rotY: v });
+    slExtRotYEl.value = String(Math.round(v));
+    if (valExtRotYEl) valExtRotYEl.textContent = `${Math.round(v)}°`;
+  };
+  slExtRotYEl.addEventListener("input", () => applyRotY(Number(slExtRotYEl.value)));
+  slExtRotYEl.addEventListener("dblclick", () => applyRotY(0));
+  if (valExtRotYEl) valExtRotYEl.addEventListener("click", () => applyRotY(0));
+}
 
 document.getElementById("btnSaveCustomPose").addEventListener("click", async () => {
   if (state.customPoses.length >= 6) {
@@ -3324,22 +3839,428 @@ for (const cfg of LIGHT_SLIDERS) {
   if (valEl) valEl.addEventListener("click", resetOne);
 }
 
-// ---- External Model Import (.glb / .vrm / .obj) ----
+// ---- External Model Import & Dedicated Library Window ----
 
-async function importModelBuffer(fileName, arrayBuffer) {
-  showToast("正在解析模型...", 1800);
+function unloadExternalFromScene(extId) {
+  scene.removeExternalModel(extId);
+  const nextInfo = scene.getExternalInfo();
+  if (!nextInfo) {
+    if (state.modelId === "external") {
+      state.modelId = "mannequin";
+      if (state.renderStyle === "original") state.renderStyle = "clay";
+    }
+    state.selectedExtJointId = null;
+  } else if (state.modelId === "external") {
+    state.renderStyle = nextInfo.hasTextures ? "original" : "clay";
+    scene.setRenderStyle(state.renderStyle);
+    const joints = scene.getExternalJoints();
+    state.selectedExtJointId = joints.length ? joints[0].id : null;
+  }
+  syncAllUI();
+  pushHostStatus();
+  scheduleSaveState();
+}
+
+function setExtModalBusyState(busy, text = "") {
+  extModalBusy = Boolean(busy);
+  const busyEl = document.getElementById("extModalBusy");
+  const textEl = document.getElementById("extModalBusyText");
+  if (busyEl) busyEl.style.display = extModalBusy ? "flex" : "none";
+  if (textEl && text) textEl.textContent = text;
+  const btnTemp = document.getElementById("btnExtImportTemp");
+  const btnSave = document.getElementById("btnExtImportSave");
+  if (btnTemp) btnTemp.disabled = extModalBusy;
+  if (btnSave) btnSave.disabled = extModalBusy;
+}
+
+function setExtModalOpen(open) {
+  extModalOpen = Boolean(open);
+  if (extModalOpen) {
+    if (hudHelpOpen) setHudHelpOpen(false);
+    if (overlaysMenuOpen) setOverlaysMenuOpen(false);
+    confirmClearLibUntil = 0;
+    confirmDelLibId = null;
+    confirmDelLibUntil = 0;
+    renderExtLibModal();
+    if (!extModalReconciled && isWorkspaceAvailable()) {
+      extModalReconciled = true;
+      reconcileLibraryOrphans(hostInvoke, state.extLibrary);
+    }
+  } else {
+    confirmClearLibUntil = 0;
+    confirmDelLibId = null;
+    confirmDelLibUntil = 0;
+  }
+  const overlay = document.getElementById("extLibModal");
+  if (overlay) {
+    overlay.classList.toggle("open", extModalOpen);
+    overlay.setAttribute("aria-hidden", extModalOpen ? "false" : "true");
+  }
+}
+
+function renderExtLibModal() {
+  const activeExt = state.modelId === "external" ? scene.getExternalInfo() : null;
+  const memModels = scene.getExternalModels();
+  const tempModels = memModels.filter((m) => m.sourceType !== "saved");
+  const savedItems = state.extLibrary;
+  const now = Date.now();
+
+  // Temporary (in-memory) models section
+  const tempGroup = document.getElementById("extTempGroup");
+  const tempList = document.getElementById("extTempList");
+  if (tempGroup && tempList) {
+    tempGroup.style.display = tempModels.length > 0 ? "flex" : "none";
+    tempList.innerHTML = "";
+    for (const m of tempModels) {
+      const isCur = Boolean(activeExt && activeExt.id === m.id);
+      const row = document.createElement("div");
+      row.className = "ext-item" + (isCur ? " active" : "");
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "ext-item-main";
+      const sizeStr = m.sizeBytes > 0 ? formatBytes(m.sizeBytes) : "";
+      const boneStr = m.jointCount > 0 ? `${m.jointCount} 骨` : "静态";
+      const metaParts = [sizeStr, boneStr].filter(Boolean).join(" · ");
+      mainBtn.innerHTML =
+        `<div class="ext-item-line1"><span class="ext-item-fmt">${m.format}</span><span class="ext-item-name"></span></div>` +
+        `<div class="ext-item-line2"><span>${metaParts}</span>${isCur ? '<span class="ext-item-badge">当前</span>' : ""}</div>`;
+      mainBtn.querySelector(".ext-item-name").textContent = m.fileName;
+      mainBtn.addEventListener("click", () => {
+        if (extModalBusy) return;
+        userPickedModelSinceBoot = true;
+        scene.selectExternalModel(m.id, true);
+        state.modelId = "external";
+        state.selectedJointId = null;
+        const nextInfo = scene.getExternalInfo();
+        state.renderStyle = nextInfo && nextInfo.hasTextures ? "original" : "clay";
+        scene.setRenderStyle(state.renderStyle);
+        const joints = scene.getExternalJoints();
+        state.selectedExtJointId = joints.length ? joints[0].id : null;
+        syncAllUI();
+        pushHostStatus();
+        scheduleSaveState();
+        setExtModalOpen(false);
+      });
+      row.appendChild(mainBtn);
+
+      const actions = document.createElement("div");
+      actions.className = "ext-item-actions";
+
+      if (m.canSave && isWorkspaceAvailable()) {
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "ext-mini-btn";
+        saveBtn.textContent = "存库";
+        saveBtn.title = "转为本地永久模型库（关窗不丢）";
+        saveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          promoteTempModelToLibrary(m.id);
+        });
+        actions.appendChild(saveBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "ext-mini-btn ext-mini-btn--icon ext-mini-btn--danger";
+      delBtn.title = "从内存移除";
+      delBtn.setAttribute("aria-label", "移除临时模型");
+      delBtn.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (extModalBusy) return;
+        unloadExternalFromScene(m.id);
+        renderExtLibModal();
+        showToast(`已移除：${m.fileName}`, 1200);
+      });
+      actions.appendChild(delBtn);
+
+      row.appendChild(actions);
+      tempList.appendChild(row);
+    }
+  }
+
+  // Saved (persisted workspace) library section
+  const savedGroup = document.getElementById("extSavedGroup");
+  const savedList = document.getElementById("extSavedList");
+  const usageEl = document.getElementById("extSavedUsage");
+  const clearBtn = document.getElementById("btnClearExtLib");
+  if (savedGroup && savedList) {
+    savedGroup.style.display = savedItems.length > 0 ? "flex" : "none";
+    if (usageEl) {
+      usageEl.textContent = `${savedItems.length}/${LIB_MAX_ITEMS} · ${formatBytes(getLibraryTotalBytes(savedItems))}`;
+    }
+    if (clearBtn) {
+      const confirming = confirmClearLibUntil > now;
+      clearBtn.textContent = confirming ? "确认清空?" : "清空";
+    }
+    savedList.innerHTML = "";
+    for (const item of savedItems) {
+      const loadedExtId = scene.findExternalByLibId(item.id);
+      const isCur = Boolean(activeExt && activeExt.libId === item.id);
+      const row = document.createElement("div");
+      row.className = "ext-item" + (isCur ? " active" : "");
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "ext-item-main";
+      const boneStr = item.joints > 0 ? `${item.joints} 骨` : "静态";
+      const statusHtml = isCur
+        ? '<span class="ext-item-badge">当前</span>'
+        : (loadedExtId ? '<span class="ext-item-badge">已载入</span>' : "<span>点击载入</span>");
+      mainBtn.innerHTML =
+        `<div class="ext-item-line1"><span class="ext-item-fmt">${item.format}</span><span class="ext-item-name"></span></div>` +
+        `<div class="ext-item-line2"><span>${formatBytes(item.size)} · ${boneStr}</span>${statusHtml}</div>`;
+      mainBtn.querySelector(".ext-item-name").textContent = item.name;
+      mainBtn.addEventListener("click", () => {
+        if (extModalBusy) return;
+        activateSavedLibraryModel(item);
+      });
+      row.appendChild(mainBtn);
+
+      const actions = document.createElement("div");
+      actions.className = "ext-item-actions";
+
+      const isConfirmingDel = confirmDelLibId === item.id && confirmDelLibUntil > now;
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = isConfirmingDel
+        ? "ext-mini-btn ext-mini-btn--confirm"
+        : "ext-mini-btn ext-mini-btn--icon ext-mini-btn--danger";
+      delBtn.title = isConfirmingDel ? "再次点击彻底删除" : "从本地模型库删除";
+      delBtn.setAttribute("aria-label", "删除本地模型");
+      if (isConfirmingDel) {
+        delBtn.textContent = "删?";
+      } else {
+        delBtn.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
+      }
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (extModalBusy) return;
+        if (confirmDelLibId === item.id && confirmDelLibUntil > Date.now()) {
+          confirmDelLibId = null;
+          confirmDelLibUntil = 0;
+          deleteSavedLibraryItem(item);
+        } else {
+          confirmDelLibId = item.id;
+          confirmDelLibUntil = Date.now() + 3000;
+          renderExtLibModal();
+          setTimeout(() => {
+            if (confirmDelLibId === item.id && Date.now() >= confirmDelLibUntil) {
+              confirmDelLibId = null;
+              if (extModalOpen) renderExtLibModal();
+            }
+          }, 3100);
+        }
+      });
+      actions.appendChild(delBtn);
+
+      row.appendChild(actions);
+      savedList.appendChild(row);
+    }
+  }
+
+  const emptyEl = document.getElementById("extModalEmpty");
+  if (emptyEl) {
+    emptyEl.style.display = tempModels.length === 0 && savedItems.length === 0 ? "block" : "none";
+  }
+}
+
+async function importModelBuffer(fileName, arrayBuffer, mode = "temp") {
+  userPickedModelSinceBoot = true;
+  const wantSave = mode === "save";
+  const byteLen = arrayBuffer ? arrayBuffer.byteLength : 0;
+  setExtModalBusyState(true, "正在解析模型...");
+  showToast("正在解析模型...", 1600);
   try {
-    const info = await scene.loadExternalModel(fileName, arrayBuffer);
+    const info = await scene.loadExternalModel(fileName, arrayBuffer, {
+      sourceType: "temp",
+      sizeBytes: byteLen,
+      keepRawBuffer: byteLen > 0 && byteLen <= LIB_MAX_FILE_BYTES
+    });
     state.modelId = "external";
     state.selectedJointId = null;
     state.renderStyle = info.hasTextures ? "original" : "clay";
+    scene.setRenderStyle(state.renderStyle);
     state.selectedExtJointId = info.joints.length ? info.joints[0].id : null;
     syncAllUI();
     pushHostStatus();
-    showToast(`已导入：${info.fileName}`, 1800);
+
+    const boneNote = info.joints.length > 0 ? ` · ${info.joints.length} 骨骼` : "";
+    if (wantSave) {
+      setExtModalBusyState(true, "正在存入本地模型库...");
+      const saveRes = await saveModelToLibrary(
+        hostInvoke,
+        {
+          fileName: info.fileName,
+          arrayBuffer,
+          format: info.format,
+          meshCount: info.meshCount,
+          jointCount: info.joints.length,
+          hasTextures: info.hasTextures
+        },
+        state.extLibrary,
+        (done, total) => {
+          if (total > 1) setExtModalBusyState(true, `正在写入模型库 ${done}/${total}...`);
+        }
+      );
+      if (saveRes.ok && saveRes.item) {
+        state.extLibrary = saveRes.items;
+        scene.markExternalSaved(info.id, saveRes.item.id);
+        syncAllUI();
+        scheduleSaveState();
+        setExtModalBusyState(false);
+        setExtModalOpen(false);
+        showToast(`已存库并打开 [${info.format}]：${info.fileName}${boneNote}`, 2200);
+        return;
+      }
+      // Graceful fallback: model is already loaded in memory as temporary
+      syncAllUI();
+      setExtModalBusyState(false);
+      setExtModalOpen(false);
+      showToast(`已临时打开（未存库：${saveRes.error || "写入失败"}）`, 3200);
+      return;
+    }
+
+    setExtModalBusyState(false);
+    setExtModalOpen(false);
+    showToast(`已临时打开 [${info.format}]：${info.fileName}${boneNote}`, 2000);
   } catch (e) {
-    showToast("解析失败：" + (e.message || String(e)), 2800);
+    setExtModalBusyState(false);
+    showToast("解析失败：" + (e.message || String(e)), 3400);
   }
+}
+
+async function promoteTempModelToLibrary(extId) {
+  if (extModalBusy) return;
+  const models = scene.getExternalModels();
+  const target = models.find((m) => m.id === extId);
+  const rawBuffer = scene.getExternalRawBuffer(extId);
+  if (!target || !rawBuffer) {
+    showToast("该模型原始字节已释放，请重新导入存库", 2200);
+    return;
+  }
+  setExtModalBusyState(true, "正在存入本地模型库...");
+  const saveRes = await saveModelToLibrary(
+    hostInvoke,
+    {
+      fileName: target.fileName,
+      arrayBuffer: rawBuffer,
+      format: target.format,
+      meshCount: target.meshCount,
+      jointCount: target.jointCount,
+      hasTextures: target.hasTextures
+    },
+    state.extLibrary,
+    (done, total) => {
+      if (total > 1) setExtModalBusyState(true, `正在写入模型库 ${done}/${total}...`);
+    }
+  );
+  setExtModalBusyState(false);
+  if (saveRes.ok && saveRes.item) {
+    state.extLibrary = saveRes.items;
+    scene.markExternalSaved(extId, saveRes.item.id);
+    syncAllUI();
+    scheduleSaveState();
+    renderExtLibModal();
+    showToast(`已存入模型库：${target.fileName}`, 1800);
+  } else {
+    showToast(saveRes.error || "存入模型库失败", 2800);
+  }
+}
+
+async function activateSavedLibraryModel(item) {
+  userPickedModelSinceBoot = true;
+  const loadedExtId = scene.findExternalByLibId(item.id);
+  if (loadedExtId) {
+    scene.selectExternalModel(loadedExtId, true);
+    state.modelId = "external";
+    state.selectedJointId = null;
+    const nextInfo = scene.getExternalInfo();
+    state.renderStyle = nextInfo && nextInfo.hasTextures ? "original" : "clay";
+    scene.setRenderStyle(state.renderStyle);
+    const joints = scene.getExternalJoints();
+    state.selectedExtJointId = joints.length ? joints[0].id : null;
+    syncAllUI();
+    pushHostStatus();
+    scheduleSaveState();
+    setExtModalOpen(false);
+    return;
+  }
+
+  setExtModalBusyState(true, `正在载入 ${item.name}...`);
+  const readRes = await readModelFromLibrary(hostInvoke, item, (done, total) => {
+    if (total > 1) setExtModalBusyState(true, `正在读取模型 ${done}/${total}...`);
+  });
+  if (!readRes.ok || !readRes.buffer) {
+    setExtModalBusyState(false);
+    showToast("读取失败：" + (readRes.error || "本地文件已缺失"), 2800);
+    return;
+  }
+  try {
+    setExtModalBusyState(true, "正在解析模型...");
+    const info = await scene.loadExternalModel(item.name, readRes.buffer, {
+      sourceType: "saved",
+      libId: item.id,
+      sizeBytes: item.size,
+      keepRawBuffer: false
+    });
+    state.modelId = "external";
+    state.selectedJointId = null;
+    state.renderStyle = info.hasTextures ? "original" : "clay";
+    scene.setRenderStyle(state.renderStyle);
+    state.selectedExtJointId = info.joints.length ? info.joints[0].id : null;
+    syncAllUI();
+    pushHostStatus();
+    scheduleSaveState();
+    setExtModalBusyState(false);
+    setExtModalOpen(false);
+    showToast(`已载入：${info.fileName}`, 1500);
+  } catch (e) {
+    setExtModalBusyState(false);
+    showToast("解析失败：" + (e.message || String(e)), 3000);
+  }
+}
+
+async function deleteSavedLibraryItem(item) {
+  setExtModalBusyState(true, "正在删除...");
+  const res = await deleteModelFromLibrary(hostInvoke, item.id, state.extLibrary);
+  state.extLibrary = res.items;
+  const loadedExtId = scene.findExternalByLibId(item.id);
+  if (loadedExtId) {
+    unloadExternalFromScene(loadedExtId);
+  } else {
+    renderModelGrid();
+  }
+  setExtModalBusyState(false);
+  renderExtLibModal();
+  showToast(`已删除：${item.name}`, 1400);
+}
+
+async function clearAllSavedLibrary() {
+  if (extModalBusy || state.extLibrary.length === 0) return;
+  setExtModalBusyState(true, "正在清空模型库...");
+  const savedIds = new Set(state.extLibrary.map((it) => it.id));
+  await clearModelLibrary(hostInvoke, state.extLibrary);
+  state.extLibrary = [];
+  const loaded = scene.getExternalModels();
+  for (const m of loaded) {
+    if (m.libId && savedIds.has(m.libId)) {
+      scene.removeExternalModel(m.id);
+    }
+  }
+  const nextInfo = scene.getExternalInfo();
+  if (!nextInfo && state.modelId === "external") {
+    state.modelId = "mannequin";
+    if (state.renderStyle === "original") state.renderStyle = "clay";
+    state.selectedExtJointId = null;
+  }
+  syncAllUI();
+  pushHostStatus();
+  scheduleSaveState();
+  setExtModalBusyState(false);
+  renderExtLibModal();
+  showToast("已清空本地模型库", 1500);
 }
 
 async function pollFilePickJob(jobId) {
@@ -3376,25 +4297,27 @@ hiddenFileInput.addEventListener("change", async (e) => {
   e.target.value = "";
   if (!file) return;
   const buf = await file.arrayBuffer();
-  await importModelBuffer(file.name, buf);
+  await importModelBuffer(file.name, buf, pendingImportMode);
 });
 
-async function triggerExternalImport() {
+async function triggerExternalImport(mode = "temp") {
+  if (extModalBusy) return;
+  pendingImportMode = mode === "save" ? "save" : "temp";
   if (window.reverie && typeof window.reverie.invokeAsync === "function") {
     const pickRes = await hostInvoke("file.pick", {
-      mimeTypes: ["model/gltf-binary", "application/octet-stream", "*/*"],
-      accept: [".glb", ".vrm", ".obj"]
+      mimeTypes: ["model/gltf-binary", "application/zip", "application/json", "application/octet-stream", "*/*"],
+      accept: [".glb", ".vrm", ".obj", ".pmx", ".json", ".zip", ".ysm"]
     });
     if (pickRes.ok && pickRes.value) {
       if (typeof pickRes.value.data === "string" && pickRes.value.data) {
-        await importModelBuffer(pickRes.value.name || "model.glb", base64ToArrayBuffer(pickRes.value.data));
+        await importModelBuffer(pickRes.value.name || "model.glb", base64ToArrayBuffer(pickRes.value.data), pendingImportMode);
         return;
       }
       if (pickRes.value.jobId) {
-        showToast("请选择 .glb / .vrm / .obj 文件", 2000);
+        showToast("请选择 .glb / .vrm / .obj / .pmx / .geo.json / .zip 文件", 2200);
         const readRes = await pollFilePickJob(pickRes.value.jobId);
         if (readRes.ok && readRes.data) {
-          await importModelBuffer(readRes.name, base64ToArrayBuffer(readRes.data));
+          await importModelBuffer(readRes.name, base64ToArrayBuffer(readRes.data), pendingImportMode);
         } else if (!readRes.cancelled) {
           showToast("导入失败：" + (readRes.error || "未知错误"), 2400);
         }
@@ -3403,6 +4326,52 @@ async function triggerExternalImport() {
     }
   }
   hiddenFileInput.click();
+}
+
+const extLibModalEl = document.getElementById("extLibModal");
+if (extLibModalEl) {
+  extLibModalEl.addEventListener("click", (e) => {
+    if (e.target === extLibModalEl && !extModalBusy) {
+      setExtModalOpen(false);
+    }
+  });
+}
+
+const btnCloseExtModalEl = document.getElementById("btnCloseExtModal");
+if (btnCloseExtModalEl) {
+  btnCloseExtModalEl.addEventListener("click", () => {
+    if (!extModalBusy) setExtModalOpen(false);
+  });
+}
+
+const btnExtImportTempEl = document.getElementById("btnExtImportTemp");
+if (btnExtImportTempEl) {
+  btnExtImportTempEl.addEventListener("click", () => triggerExternalImport("temp"));
+}
+
+const btnExtImportSaveEl = document.getElementById("btnExtImportSave");
+if (btnExtImportSaveEl) {
+  btnExtImportSaveEl.addEventListener("click", () => triggerExternalImport("save"));
+}
+
+const btnClearExtLibEl = document.getElementById("btnClearExtLib");
+if (btnClearExtLibEl) {
+  btnClearExtLibEl.addEventListener("click", () => {
+    if (extModalBusy || state.extLibrary.length === 0) return;
+    if (confirmClearLibUntil > Date.now()) {
+      confirmClearLibUntil = 0;
+      clearAllSavedLibrary();
+    } else {
+      confirmClearLibUntil = Date.now() + 3000;
+      renderExtLibModal();
+      setTimeout(() => {
+        if (confirmClearLibUntil > 0 && Date.now() >= confirmClearLibUntil) {
+          confirmClearLibUntil = 0;
+          if (extModalOpen) renderExtLibModal();
+        }
+      }, 3100);
+    }
+  });
 }
 
 // ---- Stamp & Export Settings Pane Wiring ----
@@ -3566,14 +4535,15 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
   const sizeBadge = document.getElementById("resizeSizeBadge");
   if (!grip) return;
 
-  const MIN_INTERVAL_MS = 40;
-  const STEP_PX = 4;
+  // VSync-aligned pacing: runs at locked 60fps on 60Hz/120Hz displays while
+  // preventing high-refresh-rate screens from flooding Android WebView layout.
+  const MIN_FRAME_MS = 12;
 
   let drag = null;
   let inFlight = false;
   let pendingMove = false;
   let pendingFinal = null;
-  let retryTimer = 0;
+  let resizeRaf = 0;
   let settleTimer = 0;
   let fallbackUnfreezeTimer = 0;
   let lastSentAt = 0;
@@ -3604,6 +4574,13 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     }
   }
 
+  function cancelResizeRaf() {
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+  }
+
   function enterResizingVisualState() {
     clearTimeout(settleTimer);
     clearTimeout(fallbackUnfreezeTimer);
@@ -3619,16 +4596,17 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     isWindowResizing = true;
     scene.setResizeSuspended(true);
     document.body.classList.add("window-resizing");
-    document.body.classList.remove("window-resizing-moved");
+    if (sizeBadge) sizeBadge.classList.add("show");
   }
 
   function exitResizingVisualState() {
     clearTimeout(fallbackUnfreezeTimer);
     fallbackUnfreezeTimer = 0;
+    if (sizeBadge) sizeBadge.classList.remove("show");
     if (!isWindowResizing) return;
     isWindowResizing = false;
     resizeCooldownUntil = performance.now() + 280;
-    document.body.classList.remove("window-resizing", "window-resizing-moved");
+    document.body.classList.remove("window-resizing");
     viewportWrap.style.removeProperty("--resize-cw");
     viewportWrap.style.removeProperty("--resize-ch");
     scene.setResizeSuspended(false);
@@ -3639,16 +4617,14 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
   }
 
-  function quantizeDim(val, min, max) {
-    if (val <= min) return min;
-    if (val >= max) return max;
-    const q = Math.round(val / STEP_PX) * STEP_PX;
-    return Math.max(min, Math.min(max, q));
+  function scheduleResizeFrame() {
+    if (!drag || resizeRaf) return;
+    resizeRaf = requestAnimationFrame(flushResizeFrame);
   }
 
-  function sendBoundsNow(w, h, persist, onDone) {
+  function sendBoundsNow(w, h, persist, onDone, frameTs) {
     inFlight = true;
-    lastSentAt = performance.now();
+    lastSentAt = typeof frameTs === "number" ? frameTs : performance.now();
     markSelfBounds(w, h, persist ? 360 : 280);
     storeModeBounds(w, h);
     hostInvoke("panel.setBounds", {
@@ -3665,41 +4641,46 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
         pendingFinal = null;
         sendBoundsNow(fin.w, fin.h, true, () => {
           exitResizingVisualState();
-          syncViewportSize(true);
-          requestAnimationFrame(() => syncViewportSize(true));
         });
         return;
       }
       if (drag && pendingMove) {
         pendingMove = false;
-        pumpResize();
+        // Continue on the next animation frame so the browser can paint the
+        // completed resize before dispatching the next host bounds IPC.
+        scheduleResizeFrame();
       }
     });
   }
 
-  function pumpResize() {
-    if (!drag) return;
+  function flushResizeFrame(now) {
+    resizeRaf = 0;
+    if (!drag || !drag.moved) return;
+
+    updateSizeBadge(drag.nextW, drag.nextH);
+
+    if (drag.nextW === drag.sentW && drag.nextH === drag.sentH) {
+      pendingMove = false;
+      return;
+    }
+
     if (inFlight) {
       pendingMove = true;
       return;
     }
-    const elapsed = performance.now() - lastSentAt;
-    if (elapsed < MIN_INTERVAL_MS) {
-      if (!retryTimer) {
-        retryTimer = setTimeout(() => {
-          retryTimer = 0;
-          pumpResize();
-        }, Math.max(4, Math.ceil(MIN_INTERVAL_MS - elapsed)));
-      }
+
+    const ts = typeof now === "number" ? now : performance.now();
+    if (ts - lastSentAt < MIN_FRAME_MS) {
+      scheduleResizeFrame();
       return;
     }
-    const w = quantizeDim(drag.nextW, drag.minW, drag.maxW);
-    const h = quantizeDim(drag.nextH, drag.minH, drag.maxH);
-    if (w === drag.sentW && h === drag.sentH) return;
+
+    const w = drag.nextW;
+    const h = drag.nextH;
     drag.sentW = w;
     drag.sentH = h;
     pendingMove = false;
-    sendBoundsNow(w, h, false);
+    sendBoundsNow(w, h, false, null, ts);
   }
 
   grip.addEventListener("pointerdown", (e) => {
@@ -3718,11 +4699,8 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
 
     pendingFinal = null;
     pendingMove = false;
-    clearTimeout(retryTimer);
-    retryTimer = 0;
-    enterResizingVisualState();
+    cancelResizeRaf();
     lastBadgeText = "";
-    updateSizeBadge(baseW, baseH);
 
     drag = {
       pointerId: e.pointerId,
@@ -3758,9 +4736,10 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     if (!drag || e.pointerId !== drag.pointerId) return;
     const dx = e.screenX - drag.startScreenX;
     const dy = e.screenY - drag.startScreenY;
-    if (!drag.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+    if (!drag.moved) {
+      if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) return;
       drag.moved = true;
-      document.body.classList.add("window-resizing-moved");
+      enterResizingVisualState();
     }
 
     const nextW = Math.round(Math.max(drag.minW, Math.min(drag.maxW, drag.baseW + dx)));
@@ -3768,16 +4747,13 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     if (nextW === drag.nextW && nextH === drag.nextH) return;
     drag.nextW = nextW;
     drag.nextH = nextH;
-    updateSizeBadge(nextW, nextH);
-
-    pumpResize();
+    scheduleResizeFrame();
   });
 
   const endResize = (e) => {
     if (!drag) return;
     if (e && typeof e.pointerId === "number" && e.pointerId !== drag.pointerId) return;
-    clearTimeout(retryTimer);
-    retryTimer = 0;
+    cancelResizeRaf();
     pendingMove = false;
 
     const finished = drag;
@@ -3790,7 +4766,8 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
 
     const finalW = finished.nextW;
     const finalH = finished.nextH;
-    scheduleSaveState(100);
+    // Defer persistence slightly so JSON stringify + store.set never collides with unfreeze render
+    scheduleSaveState(280);
 
     // Ensure visual state always recovers promptly even if bridge is slow or in preview mode
     clearTimeout(fallbackUnfreezeTimer);
@@ -3879,6 +4856,11 @@ if (window.reverie && typeof window.reverie.on === "function") {
     }
     syncViewportSize();
   });
+}
+
+const hudHelpVerEl = document.getElementById("hudHelpVersion");
+if (hudHelpVerEl) {
+  hudHelpVerEl.textContent = `chi3d v${APP_VERSION}`;
 }
 
 syncAllUI();

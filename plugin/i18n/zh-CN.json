@@ -1,6 +1,6 @@
 {
   "name": "chi3d",
-  "description": "ReveriePaint 离线 3D 参考与摆拍工坊：内置可动关节木偶人偶、石膏几何体、二分明暗与透视线框、工坊/参考小窗双模式，支持智能直写新图层并衔接原生变换框。",
+  "description": "3D木偶参考工具：可动关节人偶、石膏几何体、二分明暗、透视线框、参考小窗模式、生成参考图层",
   "readme": "README.zh-CN.md",
   "panels": {
     "studio": "chi3d 3D 摆拍工坊"

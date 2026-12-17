@@ -164,7 +164,10 @@
       <div class="hud-help-overlay" id="hudHelpOverlay" aria-hidden="true">
         <div class="hud-help-card" id="hudHelpCard" role="dialog" aria-label="视口按钮用途说明">
           <div class="hud-help-head">
-            <span class="hud-help-title">视口按钮导览</span>
+            <div class="hud-help-title-row">
+              <span class="hud-help-title">视口按钮导览</span>
+              <span class="hud-help-ver" id="hudHelpVersion">chi3d v0.2.0</span>
+            </div>
             <button class="joint-bar-btn" id="btnCloseHudHelp" aria-label="关闭导览">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
                 <path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>
@@ -267,9 +270,8 @@
     <section class="inspector" id="inspectorSheet">
       <!-- Panel 1: MODEL & PROPORTIONS -->
       <div class="sheet-pane" id="pane-model">
-        <div class="model-grid" id="modelGrid"></div>
-        <div class="ext-info-bar" id="externalModelInfo" style="display:none;"></div>
-        <input type="file" id="hiddenModelFileInput" accept=".glb,.vrm,.obj" style="display:none;">
+        <div class="model-grid" id="modelGrid" data-glider="accent"></div>
+        <input type="file" id="hiddenModelFileInput" accept=".glb,.vrm,.obj,.pmx,.json,.zip,.ysm" style="display:none;">
 
         <div class="mannequin-cfg" id="mannequinConfigSection">
           <div class="ratio-block" id="proportionRow">
@@ -278,7 +280,7 @@
               <span class="ratio-readout" id="proportionReadout">6.5 头 · 日系标准</span>
             </div>
             <input type="range" id="slHeadRatio" min="2.8" max="8.0" step="0.1" value="6.5">
-            <div class="ratio-preset-grid" id="proportionGrid"></div>
+            <div class="ratio-preset-grid" id="proportionGrid" data-glider="accent"></div>
           </div>
           <div class="inline-cfg-row">
             <span class="ui-label">体型</span>
@@ -316,12 +318,54 @@
           </div>
         </div>
 
-        <div class="primitive-hint-card" id="primitiveHintCard" style="display:none;">
-          <div class="prim-hint-copy">
-            <div class="prim-hint-title" id="primitiveHintTitle">透视参照盒</div>
-            <div class="prim-hint-desc" id="primitiveHintDesc">适合练习透视结构与基础三大面光影</div>
+        <div class="prim-cfg" id="primitiveConfigSection" style="display:none;">
+          <div class="inline-cfg-row">
+            <span class="ui-label">形状</span>
+            <div class="seg seg--fill" id="primitiveShapeGrid" data-glider="accent"></div>
           </div>
-          <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnPrimToLight">调整光影 ▸</button>
+          <div class="primitive-hint-card" id="primitiveHintCard">
+            <div class="prim-hint-copy">
+              <div class="prim-hint-title" id="primitiveHintTitle">透视参照盒</div>
+              <div class="prim-hint-desc" id="primitiveHintDesc">适合练习透视结构与基础三大面光影</div>
+            </div>
+            <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnPrimToLight">调整光影 ▸</button>
+          </div>
+        </div>
+
+        <div class="ext-cfg" id="externalModelSection" style="display:none;">
+          <div class="ext-lib-head">
+            <span class="ui-label" id="extLibTitle">外部模型</span>
+            <div class="ext-lib-actions">
+              <button class="text-btn text-btn--cam" id="btnOpenExtModal" title="打开外部模型导入与管理窗口">管理</button>
+              <button class="text-btn" id="btnExtToPose" style="display:none;" title="前往姿态面板微调外部骨骼">调骨骼 ▸</button>
+              <button class="text-btn" id="btnExtResetXform" title="恢复默认缩放与朝向">归零</button>
+              <button class="text-btn text-btn--danger" id="btnExtDeleteCur" title="移除当前外部模型">移除</button>
+            </div>
+          </div>
+          <div class="ext-model-list" id="extModelList"></div>
+          <div class="ext-info-bar" id="externalModelInfo"></div>
+          <div class="ext-xform-grid">
+            <div class="param-row">
+              <div class="param-meta">
+                <span>缩放</span>
+                <span class="num resettable" id="valExtScale" title="点击恢复 1.00×">1.00×</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:calc(6px + (100% - 12px) * 0.3182);"></span>
+                <input type="range" id="slExtScale" min="0.3" max="2.5" step="0.02" value="1">
+              </div>
+            </div>
+            <div class="param-row">
+              <div class="param-meta">
+                <span>朝向</span>
+                <span class="num resettable" id="valExtRotY" title="点击恢复 0°">0°</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:50%;"></span>
+                <input type="range" id="slExtRotY" min="-180" max="180" step="1" value="0">
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -419,8 +463,11 @@
         <!-- External model rigged bones -->
         <div class="ext-pose-wrap" id="poseExternalSection" style="display:none;">
           <div class="ext-pose-head">
-            <span class="ui-label">外部模型骨骼</span>
-            <button class="flat-btn flat-btn--sm" id="btnResetExternalPose">重置骨骼</button>
+            <span class="ui-label" id="extPoseTitle">外部模型骨骼</span>
+            <div class="pose-morph-actions">
+              <button class="text-btn" id="btnResetOneExtBone" title="归零当前选中骨骼">归零此骨</button>
+              <button class="flat-btn flat-btn--sm" id="btnResetExternalPose">重置全部</button>
+            </div>
           </div>
           <div class="chip-strip" id="extJointChips"></div>
           <div class="slider-stack" id="extJointSliders"></div>
@@ -787,6 +834,71 @@
         </button>
       </nav>
     </footer>
+
+    <!-- Dedicated External Model Import & Library Window -->
+    <div class="ext-modal-overlay" id="extLibModal" aria-hidden="true">
+      <div class="ext-modal-card" id="extModalCard" role="dialog" aria-modal="true" aria-label="外部模型管理">
+        <div class="ext-modal-head">
+          <span class="ext-modal-title">外部模型</span>
+          <button class="joint-bar-btn" id="btnCloseExtModal" aria-label="关闭窗口">
+            <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="ext-mode-grid">
+          <button class="ext-mode-card" id="btnExtImportTemp" type="button">
+            <span class="ext-mode-name">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.2 2.2L4.2 8.8h3.7L6.8 13.8l5-6.6H8.1l1.1-5z"/>
+              </svg>
+              <span>临时打开</span>
+            </span>
+            <span class="ext-mode-desc">关窗后清除</span>
+          </button>
+
+          <button class="ext-mode-card" id="btnExtImportSave" type="button">
+            <span class="ext-mode-name">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2.6 4.4A1.4 1.4 0 0 1 4 3h2.6l1.3 1.4H12A1.4 1.4 0 0 1 13.4 5.8v5.8A1.4 1.4 0 0 1 12 13H4a1.4 1.4 0 0 1-1.4-1.4V4.4z"/>
+                <path d="M8 7v3.4M6.4 8.8L8 10.4l1.6-1.6"/>
+              </svg>
+              <span>导入存库</span>
+            </span>
+            <span class="ext-mode-desc">限制20M</span>
+          </button>
+        </div>
+
+        <div class="ext-fmt-hint">支持 .glb · .vrm · .obj · .pmx · .geo.json · .zip</div>
+
+        <div class="ext-modal-busy" id="extModalBusy" style="display:none;">
+          <span class="ext-busy-dot"></span>
+          <span class="ext-busy-text" id="extModalBusyText">正在处理...</span>
+        </div>
+
+        <div class="ext-modal-body" id="extModalBody">
+          <div class="ext-group" id="extTempGroup" style="display:none;">
+            <div class="ext-group-head">
+              <span class="ext-group-title">本次临时 <span class="ext-group-note">关窗后清除</span></span>
+            </div>
+            <div class="ext-item-list" id="extTempList"></div>
+          </div>
+
+          <div class="ext-group" id="extSavedGroup" style="display:none;">
+            <div class="ext-group-head">
+              <span class="ext-group-title">已存模型库 <span class="ext-group-note" id="extSavedUsage">0/8 · 0 KB</span></span>
+              <button class="text-btn text-btn--danger" id="btnClearExtLib" type="button">清空</button>
+            </div>
+            <div class="ext-item-list" id="extSavedList"></div>
+          </div>
+
+          <div class="ext-modal-empty" id="extModalEmpty">
+            <span>暂无模型</span>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Live Size Pill & Window Resize Corner Grip -->
     <div class="resize-size-badge" id="resizeSizeBadge" aria-hidden="true"></div>

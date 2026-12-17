@@ -37,7 +37,7 @@ const POSE_VIEW_OVERRIDES = {
   apose: { yaw: 0, pitch: 3 },
   tpose: { yaw: 0, pitch: 3 },
   hiprest: { yaw: -16, pitch: 5 },
-  lookback: { yaw: 112, pitch: 7 },
+  lookback: { yaw: -128, pitch: 7 },
   armsCrossed: { yaw: -22, pitch: 6 },
   wave: { yaw: -16, pitch: 4 },
   think: { yaw: -54, pitch: 6 },
@@ -99,8 +99,8 @@ const POSE_VIEW_OVERRIDES = {
   allFours: { yaw: -78, pitch: 10, ground: "line" },
 
   // Illustration (curated dramatic angles for silhouette clarity)
-  curlFloatLook: { yaw: -38, pitch: 22, ground: "air" },
-  fetalCurl: { yaw: 14, pitch: 20, ground: "line" },
+  curlFloatLook: { yaw: 36, pitch: 18, ground: "air" },
+  fetalCurl: { yaw: -52, pitch: 24, ground: "line" },
   zeroGDrift: { yaw: -58, pitch: 14, ground: "air" },
   fallReach: { yaw: -44, pitch: 18, ground: "air" },
   upsideHover: { yaw: -52, pitch: 10, ground: "air" },
@@ -117,8 +117,8 @@ const POSE_VIEW_OVERRIDES = {
   ledgeDangle: { yaw: -64, pitch: 8, ground: "air" },
   allFoursLook: { yaw: 68, pitch: 14, ground: "line" },
   sideArchLie: { yaw: 14, pitch: 20, ground: "line" },
-  twirlSkirt: { yaw: 118, pitch: 8 },
-  runLookBack: { yaw: 116, pitch: 8 },
+  twirlSkirt: { yaw: -132, pitch: 8 },
+  runLookBack: { yaw: -130, pitch: 8 },
 
   // Music / Instruments
   erhuPlay: { yaw: -36, pitch: 10, ground: "line" },

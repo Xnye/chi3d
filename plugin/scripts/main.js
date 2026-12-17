@@ -1,4 +1,4 @@
-// chi3d (xnye.chi3d) v0.1.0 - QuickJS host entrypoint
+// chi3d (xnye.chi3d) v0.2.0 - QuickJS host entrypoint
 // Opens the sandboxed Three.js WebView studio panel and supports quick actions.
 
 var PANEL_ID = "studio";

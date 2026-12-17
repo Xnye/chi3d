@@ -265,7 +265,11 @@ export class Chi3DScene {
     this.bodyType = "neutral";
     this.surfaceStyle = "smooth";
     this.detailSide = "r";
-    this.externalData = null; // { root, fileName, meshCount, hasTextures, joints }
+    this.externalModels = []; // [{ id, root, fileName, format, meshCount, hasTextures, joints, scale, rotY }]
+    this.externalData = null; // currently active entry in externalModels
+    this._extSeq = 0;
+    this._extTmpEuler = new THREE.Euler(0, 0, 0, "XYZ");
+    this._extTmpQuat = new THREE.Quaternion();
 
     this.mannequinJoints = Object.create(null);
     this.mannequinHandRigs = Object.create(null);
@@ -621,8 +625,8 @@ export class Chi3DScene {
     this.standaloneFootCtrl = null;
     while (this.subjectGroup.children.length > 0) {
       const child = this.subjectGroup.children[0];
-      // Do not dispose external model or cached cloth workshop geometries when switching away
-      const isExternal = this.externalData && child === this.externalData.root;
+      // Do not dispose cached external models or cloth workshop geometries when switching away
+      const isExternal = this.externalModels.some((m) => m.root === child);
       const isCloth = this.clothWorkshop && child === this.clothWorkshop.root;
       if (!isExternal && !isCloth) {
         child.traverse((n) => {
@@ -633,18 +637,33 @@ export class Chi3DScene {
     }
   }
 
-  _disposeExternal() {
-    if (!this.externalData) return;
-    this.externalData.root.traverse((n) => {
+  _disposeExternalEntry(entry) {
+    if (!entry) return;
+    entry.rawBuffer = null;
+    if (!entry.root) return;
+    const disposedTex = new Set();
+    entry.root.traverse((n) => {
       if (n.geometry) n.geometry.dispose();
       const orig = n.userData && n.userData.origMaterial;
       if (orig) {
         const list = Array.isArray(orig) ? orig : [orig];
         for (const m of list) {
-          if (m && typeof m.dispose === "function") m.dispose();
+          if (!m) continue;
+          if (m.map && typeof m.map.dispose === "function" && !disposedTex.has(m.map)) {
+            disposedTex.add(m.map);
+            m.map.dispose();
+          }
+          if (typeof m.dispose === "function") m.dispose();
         }
       }
     });
+  }
+
+  _disposeExternal() {
+    for (const entry of this.externalModels) {
+      this._disposeExternalEntry(entry);
+    }
+    this.externalModels = [];
     this.externalData = null;
   }
 
@@ -907,35 +926,83 @@ export class Chi3DScene {
     this.requestRender();
   }
 
-  _computeSubjectFraming() {
+  _computeSubjectFraming(theta = this.theta, phi = this.phi, fovDeg = this.camera ? this.camera.fov : focalToFovDeg(50)) {
     this.subjectGroup.updateMatrixWorld(true);
     const box = this._tmpBox.setFromObject(this.subjectGroup);
     if (box.isEmpty()) {
       const def = MODEL_MAP[this.modelId] || MODEL_DEFS[0];
-      return { targetY: def.targetY, dist50: def.defaultDist };
+      return { targetX: 0, targetY: def.targetY, targetZ: 0, dist: def.defaultDist, dist50: def.defaultDist };
     }
     const size = this._tmpSize;
     const center = this._tmpCenter;
     box.getSize(size);
     box.getCenter(center);
 
-    const h = Math.max(0.4, size.y);
-    const w = Math.max(0.4, Math.max(size.x, size.z));
-    const fov50HalfRad = (focalToFovDeg(50) * DEG2RAD) * 0.5;
-    const tanHalf = Math.tan(fov50HalfRad);
     const visW = this._width || this.canvas.clientWidth || 340;
+    const fullH = this._height || this.canvas.clientHeight || 480;
     const visH = this._getVisibleHeight();
-    const aspect = Math.max(0.65, visW / visH || this.camera.aspect || 1.45);
+    const visAspect = Math.max(0.65, visW / visH || this.camera.aspect || 1.45);
+    const fullAspect = Math.max(0.65, visW / fullH || visAspect);
+    // Keep horizontal framing safe even if the user collapses the bottom drawer afterward.
+    const effAspect = Math.min(visAspect, Math.max(0.74, fullAspect * 1.04));
 
-    const distV = h / (1.30 * tanHalf);
-    const distH = w / (1.28 * tanHalf * aspect);
+    const sinPhi = Math.sin(phi);
+    const fwdX = -sinPhi * Math.sin(theta);
+    const fwdY = -Math.cos(phi);
+    const fwdZ = -sinPhi * Math.cos(theta);
+    // Right = normalize(fwd x worldUp), Up = right x fwd
+    let rx = -fwdZ;
+    let rz = fwdX;
+    const rLen = Math.hypot(rx, rz);
+    if (rLen > 1e-5) {
+      rx /= rLen;
+      rz /= rLen;
+    } else {
+      rx = 1;
+      rz = 0;
+    }
+    const ux = -rz * fwdY;
+    const uy = rz * fwdX - rx * fwdZ;
+    const uz = rx * fwdY;
+
+    const hx = Math.max(0.2, size.x * 0.5);
+    const hy = Math.max(0.2, size.y * 0.5);
+    const hz = Math.max(0.2, size.z * 0.5);
+
+    const tanHalfFov = Math.tan(((Number(fovDeg) || focalToFovDeg(50)) * DEG2RAD) * 0.5);
+    const tan50 = Math.tan((focalToFovDeg(50) * DEG2RAD) * 0.5);
+    const fillV = this._bottomInset > 0.5 ? 0.60 : 0.68;
+    const fillH = 0.78;
+
+    let reqDist = 1.4;
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sy = -1; sy <= 1; sy += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          const dx = sx * hx;
+          const dy = sy * hy;
+          const dz = sz * hz;
+          const cx = Math.abs(dx * rx + dz * rz);
+          const cy = Math.abs(dx * ux + dy * uy + dz * uz);
+          const cz = dx * fwdX + dy * fwdY + dz * fwdZ; // negative = closer to camera
+          const dv = cy / (tanHalfFov * fillV) - cz;
+          const dh = cx / (tanHalfFov * effAspect * fillH) - cz;
+          if (dv > reqDist) reqDist = dv;
+          if (dh > reqDist) reqDist = dh;
+        }
+      }
+    }
+
     const extraPad = this.modelId === "hand"
       ? 1.18
       : (this.modelId === "foot" ? 1.08 : (this.modelId === "cloth" ? 0.84 : 1.0));
     const extraY = this.modelId === "hand" ? 0.04 : 0;
+    const dist = Math.max(1.35, reqDist * extraPad);
     return {
+      targetX: center.x,
       targetY: center.y + extraY,
-      dist50: Math.max(1.5, Math.max(distV, distH) * extraPad)
+      targetZ: center.z,
+      dist,
+      dist50: dist * (tanHalfFov / tan50)
     };
   }
 
@@ -1058,13 +1125,44 @@ export class Chi3DScene {
     this._applyExtremitiesToRig();
   }
 
-  async loadExternalModel(fileName, arrayBuffer) {
+  async loadExternalModel(fileName, arrayBuffer, meta = {}) {
     const parsed = await parseExternalModelBuffer(fileName, arrayBuffer);
-    this._disposeExternal();
-    this.externalData = parsed;
+    const libId = typeof meta.libId === "string" && meta.libId ? meta.libId : null;
+    if (libId) {
+      const dupIdx = this.externalModels.findIndex((m) => m.libId === libId);
+      if (dupIdx >= 0) {
+        const [oldEntry] = this.externalModels.splice(dupIdx, 1);
+        if (this.externalData === oldEntry && this.modelId === "external") {
+          this._clearSubject();
+        }
+        this._disposeExternalEntry(oldEntry);
+      }
+    }
+    const id = "ext_" + (++this._extSeq);
+    const sourceType = meta.sourceType === "saved" ? "saved" : "temp";
+    const sizeBytes = Number(meta.sizeBytes) || (arrayBuffer ? arrayBuffer.byteLength : 0);
+    const entry = {
+      id,
+      ...parsed,
+      scale: 1,
+      rotY: 0,
+      sourceType,
+      libId,
+      sizeBytes,
+      rawBuffer: sourceType === "temp" && meta.keepRawBuffer ? arrayBuffer : null
+    };
+    this.externalModels.push(entry);
+    // Keep up to 6 external models in memory; evict oldest non-active if needed
+    while (this.externalModels.length > 6) {
+      const removed = this.externalModels.shift();
+      if (removed && removed !== entry) {
+        this._disposeExternalEntry(removed);
+      }
+    }
+    this.externalData = entry;
     this.modelId = "external";
     this.selectedJointId = null;
-    if (parsed.hasTextures) {
+    if (entry.hasTextures) {
       this.renderStyle = "original";
     } else if (this.renderStyle === "original") {
       this.renderStyle = "clay";
@@ -1072,24 +1170,141 @@ export class Chi3DScene {
     this._rebuildSubject();
     this.resetCamera();
     return {
-      fileName: parsed.fileName,
-      meshCount: parsed.meshCount,
-      hasTextures: parsed.hasTextures,
+      id: entry.id,
+      fileName: entry.fileName,
+      format: entry.format,
+      meshCount: entry.meshCount,
+      hasTextures: entry.hasTextures,
+      scale: entry.scale,
+      rotY: entry.rotY,
+      sourceType: entry.sourceType,
+      libId: entry.libId,
+      sizeBytes: entry.sizeBytes,
+      canSave: Boolean(entry.rawBuffer),
       joints: this.getExternalJoints()
     };
   }
 
   hasExternalModel() {
-    return Boolean(this.externalData);
+    return this.externalModels.length > 0 && Boolean(this.externalData);
+  }
+
+  findExternalByLibId(libId) {
+    if (!libId) return null;
+    const hit = this.externalModels.find((m) => m.libId === libId);
+    return hit ? hit.id : null;
+  }
+
+  getExternalRawBuffer(extId) {
+    const hit = this.externalModels.find((m) => m.id === extId);
+    return hit && hit.rawBuffer instanceof ArrayBuffer ? hit.rawBuffer : null;
+  }
+
+  markExternalSaved(extId, libId) {
+    const hit = this.externalModels.find((m) => m.id === extId);
+    if (!hit) return false;
+    hit.sourceType = "saved";
+    hit.libId = libId || null;
+    hit.rawBuffer = null;
+    return true;
+  }
+
+  getExternalModels() {
+    return this.externalModels.map((m) => ({
+      id: m.id,
+      fileName: m.fileName,
+      format: m.format || "3D",
+      meshCount: m.meshCount,
+      hasTextures: m.hasTextures,
+      jointCount: m.joints.length,
+      scale: m.scale,
+      rotY: m.rotY,
+      sourceType: m.sourceType || "temp",
+      libId: m.libId || null,
+      sizeBytes: m.sizeBytes || 0,
+      canSave: Boolean(m.rawBuffer),
+      active: this.externalData === m
+    }));
+  }
+
+  selectExternalModel(extId, resetCam = true) {
+    const target = this.externalModels.find((m) => m.id === extId);
+    if (!target) return false;
+    this.externalData = target;
+    this.modelId = "external";
+    this.selectedJointId = null;
+    if (target.hasTextures) {
+      if (this.renderStyle === "original" || !this.renderStyle) this.renderStyle = "original";
+    } else if (this.renderStyle === "original") {
+      this.renderStyle = "clay";
+    }
+    this._rebuildSubject();
+    if (resetCam) this.resetCamera();
+    return true;
+  }
+
+  removeExternalModel(extId) {
+    const idx = this.externalModels.findIndex((m) => m.id === extId);
+    if (idx < 0) return false;
+    const [removed] = this.externalModels.splice(idx, 1);
+    const wasActive = this.externalData === removed;
+    if (wasActive && this.modelId === "external") {
+      this._clearSubject();
+    }
+    this._disposeExternalEntry(removed);
+    if (wasActive) {
+      if (this.externalModels.length > 0) {
+        this.externalData = this.externalModels[Math.min(idx, this.externalModels.length - 1)];
+        if (this.modelId === "external") {
+          if (!this.externalData.hasTextures && this.renderStyle === "original") {
+            this.renderStyle = "clay";
+          }
+          this._rebuildSubject();
+          this.resetCamera();
+        }
+      } else {
+        this.externalData = null;
+        if (this.modelId === "external") {
+          this.setModel("mannequin", true);
+        }
+      }
+    }
+    return true;
+  }
+
+  setExternalTransform({ scale, rotY } = {}) {
+    if (!this.externalData) return;
+    if (typeof scale === "number" && Number.isFinite(scale)) {
+      this.externalData.scale = Math.max(0.3, Math.min(2.5, scale));
+      this.externalData.root.scale.setScalar(this.externalData.scale);
+    }
+    if (typeof rotY === "number" && Number.isFinite(rotY)) {
+      this.externalData.rotY = Math.max(-180, Math.min(180, rotY));
+      this.externalData.root.rotation.y = this.externalData.rotY * DEG2RAD;
+    }
+    this.externalData.root.updateMatrixWorld(true);
+    this.requestRender();
+  }
+
+  resetExternalTransform() {
+    this.setExternalTransform({ scale: 1, rotY: 0 });
   }
 
   getExternalInfo() {
     if (!this.externalData) return null;
     return {
+      id: this.externalData.id,
       fileName: this.externalData.fileName,
+      format: this.externalData.format || "3D",
       meshCount: this.externalData.meshCount,
       hasTextures: this.externalData.hasTextures,
-      jointCount: this.externalData.joints.length
+      jointCount: this.externalData.joints.length,
+      scale: this.externalData.scale,
+      rotY: this.externalData.rotY,
+      sourceType: this.externalData.sourceType || "temp",
+      libId: this.externalData.libId || null,
+      sizeBytes: this.externalData.sizeBytes || 0,
+      canSave: Boolean(this.externalData.rawBuffer)
     };
   }
 
@@ -1102,14 +1317,41 @@ export class Chi3DScene {
     }));
   }
 
+  _applyExternalBoneEntry(entry) {
+    if (!entry || !entry.bone) return;
+    this._extTmpEuler.set(
+      entry.offsetDeg.rx * DEG2RAD,
+      entry.offsetDeg.ry * DEG2RAD,
+      entry.offsetDeg.rz * DEG2RAD,
+      "XYZ"
+    );
+    this._extTmpQuat.setFromEuler(this._extTmpEuler);
+    if (entry.baseQuat) {
+      entry.bone.quaternion.copy(entry.baseQuat).multiply(this._extTmpQuat);
+    } else {
+      entry.bone.rotation.set(
+        entry.baseRot.x + entry.offsetDeg.rx * DEG2RAD,
+        entry.baseRot.y + entry.offsetDeg.ry * DEG2RAD,
+        entry.baseRot.z + entry.offsetDeg.rz * DEG2RAD
+      );
+    }
+  }
+
   setExternalBoneAxis(jointId, axisKey, deg) {
     if (!this.externalData) return;
     const entry = this.externalData.joints.find((j) => j.id === jointId);
     if (!entry) return;
     entry.offsetDeg[axisKey] = Number(deg) || 0;
-    entry.bone.rotation.x = entry.baseRot.x + entry.offsetDeg.rx * DEG2RAD;
-    entry.bone.rotation.y = entry.baseRot.y + entry.offsetDeg.ry * DEG2RAD;
-    entry.bone.rotation.z = entry.baseRot.z + entry.offsetDeg.rz * DEG2RAD;
+    this._applyExternalBoneEntry(entry);
+    this.requestRender();
+  }
+
+  resetExternalBone(jointId) {
+    if (!this.externalData) return;
+    const entry = this.externalData.joints.find((j) => j.id === jointId);
+    if (!entry) return;
+    entry.offsetDeg = { rx: 0, ry: 0, rz: 0 };
+    this._applyExternalBoneEntry(entry);
     this.requestRender();
   }
 
@@ -1117,7 +1359,7 @@ export class Chi3DScene {
     if (!this.externalData) return;
     for (const entry of this.externalData.joints) {
       entry.offsetDeg = { rx: 0, ry: 0, rz: 0 };
-      entry.bone.rotation.set(entry.baseRot.x, entry.baseRot.y, entry.baseRot.z);
+      this._applyExternalBoneEntry(entry);
     }
     this.requestRender();
   }
@@ -1243,14 +1485,12 @@ export class Chi3DScene {
     const targetFocal = Math.round(
       Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(recipe.focalMm) || FOCAL_DEFAULT_MM))
     );
-    const framing = this._computeSubjectFraming();
     const targetFov = focalToFovDeg(targetFocal);
-    const distMul = Number(recipe.distMul) || 1.0;
-    const targetRadius = framing.dist50 * distMul * (
-      Math.tan((focalToFovDeg(50) * DEG2RAD) / 2) / Math.tan((targetFov * DEG2RAD) / 2)
-    );
     const targetTheta = (Number(recipe.theta) || 0.42) * (mirrored ? -1 : 1);
     const targetPhi = Math.max(0.16, Math.min(Math.PI - 0.16, Number(recipe.phi) || 1.40));
+    const framing = this._computeSubjectFraming(targetTheta, targetPhi, targetFov);
+    const distMul = Number(recipe.distMul) || 1.0;
+    const targetRadius = framing.dist * distMul;
 
     // Shortest angular path for theta
     let dTheta = targetTheta - this.theta;
@@ -1266,7 +1506,7 @@ export class Chi3DScene {
       this.focalMm = targetFocal;
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
-      this.target.set(0, framing.targetY, 0);
+      this.target.set(framing.targetX, framing.targetY, framing.targetZ);
       this.theta = this.theta + dTheta;
       this.phi = targetPhi;
       this.radius = targetRadius;
@@ -1286,7 +1526,9 @@ export class Chi3DScene {
       fromTx: this.target.x,
       fromTy: this.target.y,
       fromTz: this.target.z,
+      toTx: framing.targetX,
       toTy: framing.targetY,
+      toTz: framing.targetZ,
       fromFocal: this.focalMm,
       toFocal: targetFocal
     };
@@ -1398,12 +1640,6 @@ export class Chi3DScene {
 
   setCameraView(preset) {
     this._camAnim = null;
-    const framing = this._computeSubjectFraming();
-    const baseDist = framing.dist50 * (
-      Math.tan((focalToFovDeg(50) * DEG2RAD) / 2) / Math.tan((this.camera.fov * DEG2RAD) / 2)
-    );
-    this.target.set(0, framing.targetY, 0);
-    this.radius = baseDist;
     if (preset === "front") {
       this.theta = 0.0;
       this.phi = 1.48;
@@ -1432,6 +1668,9 @@ export class Chi3DScene {
         this.phi = 1.40;
       }
     }
+    const framing = this._computeSubjectFraming(this.theta, this.phi, this.camera.fov);
+    this.target.set(framing.targetX, framing.targetY, framing.targetZ);
+    this.radius = framing.dist;
     this._applyCamera();
   }
 
@@ -1489,16 +1728,44 @@ export class Chi3DScene {
     }
   }
 
-  resize(width, height) {
+  resize(width, height, options = null) {
     if (this._resizeSuspended) return;
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
-    if (w === this._width && h === this._height) return;
-    this._width = w;
-    this._height = h;
-    this.renderer.setSize(w, h, false);
+    const sizeChanged = w !== this._width || h !== this._height;
+
+    let insetChanged = false;
+    if (options && typeof options.bottomInset === "number") {
+      const targetInset = Math.max(0, Number(options.bottomInset) || 0);
+      this._insetAnim = null;
+      if (Math.abs(targetInset - this._bottomInset) > 0.1 || (targetInset === 0 && this._bottomInset !== 0)) {
+        this._bottomInset = targetInset;
+        insetChanged = true;
+      }
+    }
+
+    if (!sizeChanged && !insetChanged) return;
+
+    if (sizeChanged) {
+      this._width = w;
+      this._height = h;
+      this.renderer.setSize(w, h, false);
+    }
     this._updateCameraProjection();
-    this.requestRender();
+
+    if (options && options.immediate) {
+      this._renderNow();
+    } else {
+      this.requestRender();
+    }
+  }
+
+  _renderNow() {
+    this._needsRender = false;
+    this._updatePivotGizmo(false);
+    this._updateIkHandles(false);
+    this._updateGuides(false);
+    this.renderer.render(this.scene, this.camera);
   }
 
   requestRender() {
@@ -1542,9 +1809,9 @@ export class Chi3DScene {
       this.phi = c.fromPhi + (c.toPhi - c.fromPhi) * eased;
       this.radius = c.fromRadius + (c.toRadius - c.fromRadius) * eased;
       this.target.set(
-        c.fromTx * (1 - eased),
+        c.fromTx + ((c.toTx ?? 0) - c.fromTx) * eased,
         c.fromTy + (c.toTy - c.fromTy) * eased,
-        c.fromTz * (1 - eased)
+        c.fromTz + ((c.toTz ?? 0) - c.fromTz) * eased
       );
       const nextFocal = Math.round(c.fromFocal + (c.toFocal - c.fromFocal) * eased);
       if (nextFocal !== this.focalMm) {
@@ -1570,11 +1837,7 @@ export class Chi3DScene {
     }
 
     if (this._needsRender) {
-      this._needsRender = false;
-      this._updatePivotGizmo(false);
-      this._updateIkHandles(false);
-      this._updateGuides(false);
-      this.renderer.render(this.scene, this.camera);
+      this._renderNow();
     }
     if (keepAnimating) {
       this._raf = requestAnimationFrame(this._onTick);

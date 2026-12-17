@@ -22,10 +22,16 @@
 .stamp-body,
 .mannequin-cfg,
 .cloth-cfg,
+.prim-cfg,
+.ext-cfg,
 .pose-grid,
 .saved-list,
 .slider-stack {
   overflow-x: clip;
+}
+
+#poseSub-presets {
+  overflow: hidden;
 }
 
 /* Suppress initial layout transition flash before first paint */
@@ -64,6 +70,21 @@ body.drawer-collapsed .inspector {
 
 .hud-bottom {
   transition: transform var(--m-dur-sheet) var(--m-ease-expo);
+}
+
+/* Promote compositor layers & pause live WebGL backdrop blur during the 360ms drawer slide */
+.inspector.is-animating {
+  will-change: transform, opacity;
+}
+
+.hud-bottom.is-animating {
+  will-change: transform;
+}
+
+.hud-bottom.is-animating .seg--hud,
+.hud-bottom.is-animating .hud-group {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 body.ref-mode .inspector {
@@ -348,44 +369,30 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 /* ============================================================
-   5. POSE MORPH TRAY ACCORDION
+   5. POSE MORPH TRAY DRAWER (100% GPU-Composited Transform Only)
    ============================================================ */
 
-.pose-morph-toggle .morph-chev {
-  transition: transform 260ms var(--m-ease-expo);
+.pose-morph-tray {
+  will-change: transform;
+  transition: transform 240ms var(--m-ease-expo);
 }
 
-.pose-morph-body {
-  opacity: 1;
-  visibility: visible;
-  transition:
-    grid-template-rows 280ms var(--m-ease-expo),
-    margin-top 280ms var(--m-ease-expo),
-    opacity 200ms var(--m-ease-expo),
-    visibility 0s linear 0s;
+.pose-morph-tray.collapsed {
+  transition-duration: 200ms;
+}
+
+.pose-morph-toggle .morph-chev {
+  transition: transform 220ms var(--m-ease-expo);
 }
 
 .pose-morph-grid {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 260ms var(--m-ease-expo),
-    opacity 180ms var(--m-ease-expo);
-}
-
-.pose-morph-tray.collapsed .pose-morph-body {
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    grid-template-rows 220ms var(--m-ease-expo),
-    margin-top 220ms var(--m-ease-expo),
-    opacity 150ms var(--m-ease-exit),
-    visibility 0s linear 220ms;
+  transition: opacity 160ms var(--m-ease-expo);
 }
 
 .pose-morph-tray.collapsed .pose-morph-grid {
   opacity: 0;
-  transform: translate3d(0, -6px, 0);
+  transition-duration: 120ms;
 }
 
 .pose-morph-badge {
@@ -401,7 +408,8 @@ input[type="range"]:active::-webkit-slider-thumb {
   transform: translate3d(-50%, 10px, 0) scale(0.94);
   transition:
     opacity 180ms var(--m-ease-exit),
-    transform 200ms var(--m-ease-exit);
+    transform 200ms var(--m-ease-exit),
+    visibility 0s linear 200ms;
 }
 
 .toast.show {
@@ -409,7 +417,8 @@ input[type="range"]:active::-webkit-slider-thumb {
   transform: translate3d(-50%, 0, 0) scale(1);
   transition:
     opacity 240ms var(--m-ease-expo),
-    transform 320ms var(--m-ease-expo);
+    transform 320ms var(--m-ease-expo),
+    visibility 0s linear 0s;
 }
 
 @media (prefers-reduced-motion: reduce) {

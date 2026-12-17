@@ -1725,28 +1725,29 @@ export const POSE_CONTROLS = {
       minLabel: "舒展漂浮",
       maxLabel: "紧蜷团身",
       neg: {
-        pelvis: { rx: -10, ty: 0.06 },
-        spine: { rx: -14 },
-        chest: { rx: -12 },
-        rHip: { rx: 28, rz: -6 },
-        rKnee: { rx: -32 },
-        lHip: { rx: 32 },
-        lKnee: { rx: -42 },
-        rShoulder: { rx: -12, rz: -12 },
-        lShoulder: { rx: -18, rz: 14 }
+        pelvis: { rx: -6, ty: 0.06 },
+        spine: { rx: -10 },
+        chest: { rx: -8 },
+        lHip: { rx: 30, rz: -4 },
+        lKnee: { rx: -36 },
+        rHip: { rx: 32 },
+        rKnee: { rx: -40 },
+        lShoulder: { rx: -10, rz: 10 },
+        rShoulder: { rx: -12, rz: -12 }
       },
       pos: {
-        pelvis: { rx: 6, ty: -0.04 },
-        spine: { rx: 14 },
-        chest: { rx: 12 },
-        head: { rx: 10 },
-        rHip: { rx: -8, rz: 4 },
-        rKnee: { rx: 18 },
-        lHip: { rx: -22 },
-        lKnee: { rx: 16 },
-        rShoulder: { rx: -14, rz: 10, shrug: 8 },
-        rElbow: { rx: -26 },
-        lShoulder: { shrug: 10 }
+        pelvis: { rx: -4, ty: -0.04 },
+        spine: { rx: 8 },
+        chest: { rx: 6 },
+        head: { rx: -4, rz: 4 },
+        lHip: { rx: -14, rz: 4 },
+        lKnee: { rx: 18 },
+        rHip: { rx: -22 },
+        rKnee: { rx: 20 },
+        lShoulder: { rx: -10, rz: -4, shrug: 6 },
+        lElbow: { rx: -18 },
+        rShoulder: { rx: -8, rz: 4, shrug: 4 },
+        rElbow: { rx: -16 }
       }
     },
     {
@@ -1755,19 +1756,21 @@ export const POSE_CONTROLS = {
       min: -100,
       max: 100,
       default: 0,
-      minLabel: "平缓侧坐",
+      minLabel: "平缓侧浮",
       maxLabel: "强拧 S 线",
       neg: {
-        pelvis: { ry: 12, rz: 8 },
-        spine: { ry: -10, rz: -6 },
-        chest: { ry: -14, rz: -6 },
-        head: { ry: 22, rz: -8 }
+        pelvis: { ry: 18, rz: 4 },
+        spine: { ry: -12, rz: -2 },
+        chest: { ry: -14, rz: -2 },
+        head: { ry: -18, rz: 4 }
       },
       pos: {
-        pelvis: { ry: -14, rz: -10 },
-        spine: { ry: 12, rz: 8 },
-        chest: { ry: 16, rz: 8 },
-        head: { ry: -22, rz: 10 }
+        pelvis: { ry: -10, rz: -4 },
+        spine: { ry: 10, rz: 2 },
+        chest: { ry: 12, rz: 2 },
+        head: { ry: 14, rz: -4 },
+        rShoulder: { rx: -6, rz: 4 },
+        rElbow: { rx: -14 }
       }
     },
     {
@@ -1779,15 +1782,15 @@ export const POSE_CONTROLS = {
       minLabel: "松弛",
       maxLabel: "缩肩受惊",
       neg: {
-        lShoulder: { shrug: -18 },
+        lShoulder: { shrug: -14 },
         rShoulder: { shrug: -12 },
-        head: { rx: -10, rz: -8 }
+        head: { rx: -8, rz: 6 }
       },
       pos: {
-        lShoulder: { shrug: 14 },
-        rShoulder: { shrug: 18 },
-        chest: { rx: 8 },
-        head: { rx: 8, rz: 8 }
+        lShoulder: { shrug: 16 },
+        rShoulder: { shrug: 14 },
+        chest: { rx: 6 },
+        head: { rx: 6, rz: -6 }
       }
     }
   ],
@@ -1802,26 +1805,26 @@ export const POSE_CONTROLS = {
       minLabel: "慵懒微蜷",
       maxLabel: "极紧护身",
       neg: {
-        spine: { rx: -20 },
-        chest: { rx: -18 },
-        head: { rx: -16 },
-        lHip: { rx: 32 },
-        lKnee: { rx: -34 },
-        rHip: { rx: 32 },
-        rKnee: { rx: -34 },
-        lShoulder: { rx: 22, shrug: -14 },
-        rShoulder: { rx: 20, shrug: -12 }
+        spine: { rx: -12 },
+        chest: { rx: -10 },
+        head: { rx: -10 },
+        lHip: { rx: 28 },
+        lKnee: { rx: -32 },
+        rHip: { rx: 26 },
+        rKnee: { rx: -30 },
+        lShoulder: { rx: 18, shrug: -4 },
+        rShoulder: { rx: 16, shrug: -4 }
       },
       pos: {
-        spine: { rx: 14 },
-        chest: { rx: 14 },
-        head: { rx: 14 },
-        lHip: { rx: -8 },
+        spine: { rx: 10 },
+        chest: { rx: 10 },
+        head: { rx: 8 },
+        lHip: { rx: -10 },
         lKnee: { rx: 12 },
-        rHip: { rx: -14 },
-        rKnee: { rx: 16 },
-        lShoulder: { shrug: 10 },
-        rShoulder: { shrug: 12 }
+        rHip: { rx: -10 },
+        rKnee: { rx: 12 },
+        lShoulder: { rx: -6, shrug: 4 },
+        rShoulder: { rx: -8, shrug: 4 }
       }
     },
     {
@@ -1833,8 +1836,8 @@ export const POSE_CONTROLS = {
       minLabel: "埋头",
       maxLabel: "抬眼",
       pos: {
-        head: { rx: -38, ry: 22, rz: -8 },
-        chest: { rx: -10 }
+        head: { rx: -28, ry: 14, rz: -6 },
+        chest: { rx: -8 }
       }
     }
   ],
@@ -2317,10 +2320,10 @@ export const POSE_CONTROLS = {
       minLabel: "背手俏皮",
       maxLabel: "双手撑膝",
       pos: {
-        lShoulder: { rx: -94, ry: 16, rz: -6 },
-        lElbow: { rx: 38, ry: -24 },
-        rShoulder: { rx: -94, ry: -16, rz: 6 },
-        rElbow: { rx: 38, ry: 24 }
+        lShoulder: { rx: -88, ry: 12, rz: -12 },
+        lElbow: { rx: 34, ry: -22 },
+        rShoulder: { rx: -88, ry: -12, rz: 12 },
+        rElbow: { rx: 34, ry: 22 }
       }
     }
   ],

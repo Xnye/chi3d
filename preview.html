@@ -217,12 +217,12 @@
       backdrop-filter: blur(14px);
       box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
       overflow: hidden;
-      transition: width 0.14s ease, height 0.14s ease;
       z-index: 20;
     }
 
     .floating-panel.resizing-live {
-      transition: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
 
     .floating-panel.collapsed {
@@ -329,7 +329,7 @@
       <div class="toolbar-left">
         <div class="app-title">
           <span>ReveriePaint 插件预览台</span>
-          <span class="chip">xnye.chi3d v0.1.0</span>
+          <span class="chip">xnye.chi3d v0.2.0</span>
         </div>
         <div class="ctrl-group" id="docSizeGroup">
           <button class="btn active" data-w="1200" data-h="1600">1200×1600</button>
@@ -458,27 +458,49 @@
       hostToastTimer = setTimeout(() => el.classList.remove("show"), 2600);
     }
 
+    let clearLiveResizeRaf = 0;
+
     function applyPanelBounds(next, instant = false) {
       if (typeof next.width === "number") panelBounds.width = Math.max(120, Math.min(560, Math.round(next.width)));
       if (typeof next.height === "number") panelBounds.height = Math.max(96, Math.min(640, Math.round(next.height)));
       if (typeof next.collapsed === "boolean") panelBounds.collapsed = next.collapsed;
 
-      // Anchor panel to explicit left/top on first live resize so expanding grows rightward/downward cleanly
-      if (instant && (!floatingPanel.style.left || floatingPanel.style.left === "auto")) {
-        const rect = floatingPanel.getBoundingClientRect();
-        const stageRect = document.getElementById("stageEl").getBoundingClientRect();
+      // Pure DOM reads before any style writes (zero forced reflow during drag)
+      const stageEl = document.getElementById("stageEl");
+      const stageRect = stageEl.getBoundingClientRect();
+      const needsAnchor = instant && (!floatingPanel.style.left || floatingPanel.style.left === "auto");
+      const rect = needsAnchor ? floatingPanel.getBoundingClientRect() : null;
+      const wasLive = floatingPanel.classList.contains("resizing-live");
+
+      if (clearLiveResizeRaf) {
+        cancelAnimationFrame(clearLiveResizeRaf);
+        clearLiveResizeRaf = 0;
+      }
+
+      if (instant) {
+        floatingPanel.classList.add("resizing-live");
+      } else if (wasLive) {
+        // Keep resizing-live active while committing final bounds on pointerup so
+        // the 140ms CSS width/height transition never fires after WebGL unfreezes.
+        clearLiveResizeRaf = requestAnimationFrame(() => {
+          clearLiveResizeRaf = 0;
+          floatingPanel.classList.remove("resizing-live");
+        });
+      } else {
+        floatingPanel.classList.remove("resizing-live");
+      }
+
+      if (needsAnchor && rect) {
         floatingPanel.style.left = Math.max(0, rect.left - stageRect.left) + "px";
         floatingPanel.style.top = Math.max(0, rect.top - stageRect.top) + "px";
         floatingPanel.style.right = "auto";
       }
 
-      floatingPanel.classList.toggle("resizing-live", !!instant);
       floatingPanel.classList.toggle("collapsed", panelBounds.collapsed);
       floatingPanel.style.width = panelBounds.width + "px";
       floatingPanel.style.height = (panelBounds.height + 32) + "px";
 
       // Keep panel within preview stage bounds
-      const stageRect = document.getElementById("stageEl").getBoundingClientRect();
       if (floatingPanel.style.left && floatingPanel.style.left !== "auto") {
         const curLeft = parseFloat(floatingPanel.style.left) || 0;
         const maxLeft = Math.max(0, stageRect.width - panelBounds.width - 8);
@@ -519,6 +541,77 @@
       const out = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
+    }
+
+    function bytesToBase64(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 16384) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 16384, bytes.length)));
+      }
+      return btoa(bin);
+    }
+
+    // IndexedDB-backed mock for ReveriePaint workspace.* blob storage (persists across panel reloads)
+    const WS_DB_NAME = "chi3d_preview_workspace_v1";
+    const WS_STORE = "blobs";
+    let wsDbPromise = null;
+    function openWorkspaceDb() {
+      if (wsDbPromise) return wsDbPromise;
+      wsDbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(WS_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(WS_STORE)) db.createObjectStore(WS_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error("idb open failed"));
+      });
+      return wsDbPromise;
+    }
+    async function wsPut(key, bytes) {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(WS_STORE, "readwrite");
+        tx.objectStore(WS_STORE).put(bytes, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    async function wsGet(key) {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(WS_STORE, "readonly");
+        const req = tx.objectStore(WS_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function wsDelete(key) {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(WS_STORE, "readwrite");
+        tx.objectStore(WS_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    async function wsList() {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(WS_STORE, "readonly");
+        const req = tx.objectStore(WS_STORE).getAllKeys();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function wsClear() {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(WS_STORE, "readwrite");
+        tx.objectStore(WS_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
     }
 
     // Exact ReveriePaint PluginWebViewWidgets.kt injected stylesheet for 1:1 host parity
@@ -612,6 +705,44 @@
           case "store.set": {
             localStorage.setItem(STORE_PREFIX + args.key, String(args.value || ""));
             return { ok: true };
+          }
+          case "workspace.put": {
+            const key = String(args.key || "");
+            if (!key || key.includes("..") || key.startsWith("/") || key.endsWith("/")) {
+              return { ok: false, error: "invalid workspace key" };
+            }
+            const bytes = base64ToBytes(String(args.data || ""));
+            await wsPut(key, bytes);
+            return { ok: true, value: { key, sizeBytes: bytes.length } };
+          }
+          case "workspace.get": {
+            const key = String(args.key || "");
+            const raw = await wsGet(key);
+            if (!raw) return { ok: false, error: "workspace key not found" };
+            const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+            const offset = Math.max(0, Number(args.offset) || 0);
+            const maxBytes = Math.max(1, Number(args.maxBytes) || bytes.length);
+            const end = Math.min(bytes.length, offset + maxBytes);
+            const slice = bytes.subarray(offset, end);
+            return {
+              ok: true,
+              value: {
+                key,
+                data: bytesToBase64(slice),
+                offset,
+                totalBytes: bytes.length,
+                eof: end >= bytes.length
+              }
+            };
+          }
+          case "workspace.list": {
+            const keys = await wsList();
+            return { ok: true, value: { keys } };
+          }
+          case "workspace.delete": {
+            const key = String(args.key || "");
+            await wsDelete(key);
+            return { ok: true, value: { deleted: true } };
           }
           case "panel.setBounds": {
             applyPanelBounds(args, !args.persist);
@@ -794,7 +925,7 @@
             const jobId = "pick_" + Date.now();
             const inp = document.createElement("input");
             inp.type = "file";
-            inp.accept = ".glb,.vrm,.obj";
+            inp.accept = ".glb,.vrm,.obj,.pmx,.json,.zip,.ysm";
             inp.onchange = async () => {
               const f = inp.files && inp.files[0];
               if (!f) {
@@ -890,13 +1021,14 @@
       studioFrame.contentWindow.location.reload();
     });
 
-    document.getElementById("btnResetStore").addEventListener("click", () => {
+    document.getElementById("btnResetStore").addEventListener("click", async () => {
       Object.keys(localStorage)
         .filter((k) => k.startsWith(STORE_PREFIX))
         .forEach((k) => localStorage.removeItem(k));
+      try { await wsClear(); } catch (_) {}
       applyPanelBounds({ width: 340, height: 480, collapsed: false });
       studioFrame.contentWindow.location.reload();
-      showHostToast("已清除本地缓存状态并重载面板");
+      showHostToast("已清除本地缓存与模型库并重载面板");
     });
 
     // Make floating panel draggable

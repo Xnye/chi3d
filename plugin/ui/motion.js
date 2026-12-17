@@ -185,6 +185,11 @@ function flushDirtyGliders() {
     }
 
     const startRect = liveRect || ctrl.lastRect;
+    const rectUnchanged = !!existingGlider && ctrl.hadActive && !ctrl.wasHidden && !liveRect && sameRect(ctrl.lastRect, nextRect);
+    if (rectUnchanged) {
+      continue;
+    }
+
     const shouldGlide =
       animate &&
       motionReady &&
@@ -378,24 +383,33 @@ function initOverlayBridges() {
       const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
       if (ready && !wasMorphOpen && open) {
         morphJustOpenedAt = performance.now();
-        playAnim(
-          morphTray,
-          [
-            { opacity: 0, transform: "translate3d(0, 10px, 0)" },
-            { opacity: 1, transform: "translate3d(0, 0, 0)" }
-          ],
-          { duration: 280, easing: EASE_EXPO, fill: "none" }
-        );
-        if (morphGrid && !morphTray.classList.contains("collapsed")) {
+        const isCollapsed = morphTray.classList.contains("collapsed");
+        if (isCollapsed) {
           playAnim(
-            morphGrid,
+            morphTray,
+            [{ opacity: 0 }, { opacity: 1 }],
+            { duration: 200, easing: EASE_EXPO, fill: "none" }
+          );
+        } else {
+          playAnim(
+            morphTray,
             [
-              { opacity: 0, transform: "translate3d(0, 6px, 0)" },
+              { opacity: 0, transform: "translate3d(0, 14px, 0)" },
               { opacity: 1, transform: "translate3d(0, 0, 0)" }
             ],
-            { duration: 260, delay: 30, easing: EASE_EXPO, fill: "backwards" },
-            "morph-grid"
+            { duration: 260, easing: EASE_EXPO, fill: "none" }
           );
+          if (morphGrid) {
+            playAnim(
+              morphGrid,
+              [
+                { opacity: 0, transform: "translate3d(0, 6px, 0)" },
+                { opacity: 1, transform: "translate3d(0, 0, 0)" }
+              ],
+              { duration: 240, delay: 25, easing: EASE_EXPO, fill: "backwards" },
+              "morph-grid"
+            );
+          }
         }
       }
       wasMorphOpen = open;
@@ -497,7 +511,8 @@ function collectPaneTiers(pane) {
     const mGrid = pane.querySelector(".model-grid");
     const cfgSec = pane.querySelector("#mannequinConfigSection");
     const clothCfg = pane.querySelector("#clothConfigSection");
-    const primCard = pane.querySelector("#primitiveHintCard");
+    const primCfg = pane.querySelector("#primitiveConfigSection");
+    const extCfg = pane.querySelector("#externalModelSection");
     if (mGrid) items.push({ el: mGrid, tier: 0 });
     if (cfgSec && cfgSec.style.display !== "none") {
       items.push({ el: cfgSec, tier: 1 });
@@ -505,8 +520,11 @@ function collectPaneTiers(pane) {
     if (clothCfg && clothCfg.style.display !== "none") {
       items.push({ el: clothCfg, tier: 1 });
     }
-    if (primCard && primCard.style.display !== "none") {
-      items.push({ el: primCard, tier: 1 });
+    if (primCfg && primCfg.style.display !== "none") {
+      items.push({ el: primCfg, tier: 1 });
+    }
+    if (extCfg && extCfg.style.display !== "none") {
+      items.push({ el: extCfg, tier: 1 });
     }
     return items;
   }
@@ -640,7 +658,12 @@ function initDirectionalGroup(container, paneSelector, groupKey, trackDrawerColl
         cancelGroup(groupKey);
       } else if (wasCollapsed && !nowCollapsed) {
         const activePane = panes.find((p) => p.classList.contains("active"));
-        if (activePane) syncGlidersIn(activePane, false);
+        if (activePane) {
+          // Defer glider sync past frame 0 so drawer slide launch stays 100% layout-free
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => syncGlidersIn(activePane, false));
+          });
+        }
       }
       wasCollapsed = nowCollapsed;
     });
@@ -705,19 +728,21 @@ function initListReveals() {
   }
 
   if (poseGrid) {
-    let lastCount = poseGrid.children.length;
+    let lastRenderKey = poseGrid.dataset.renderKey || "";
     let lastFirstText = poseGrid.firstElementChild ? poseGrid.firstElementChild.textContent : "";
 
     const moGrid = new MutationObserver(() => {
-      const count = poseGrid.children.length;
+      const renderKey = poseGrid.dataset.renderKey || "";
       const firstText = poseGrid.firstElementChild ? poseGrid.firstElementChild.textContent : "";
       const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
 
-      if (ready && (count !== lastCount || firstText !== lastFirstText)) {
+      // Ignore trailing progressive chunks belonging to the same category render
+      const keyChanged = renderKey ? renderKey !== lastRenderKey : firstText !== lastFirstText;
+      if (ready && poseGrid.children.length > 0 && keyChanged) {
         runHorizontalCascade([{ el: poseGrid, tier: 0 }], catDirSign, "pose-grid");
       }
 
-      lastCount = count;
+      if (renderKey) lastRenderKey = renderKey;
       lastFirstText = firstText;
     });
 
@@ -788,18 +813,44 @@ function initListReveals() {
     moExtGrid.observe(extGrid, { childList: true });
   }
 
-  // Model selector switches
+  // Model selector switches (directional cascade on revealed config section + glider sync)
   const modelGrid = document.getElementById("modelGrid");
   if (modelGrid) {
+    let lastModelIdx = getActiveIndex(modelGrid, "button");
     const moModel = new MutationObserver(() => {
+      const nextModelIdx = getActiveIndex(modelGrid, "button");
+      const modelChanged = nextModelIdx !== lastModelIdx;
+      const dirSign = nextModelIdx >= lastModelIdx ? 1 : -1;
+      lastModelIdx = nextModelIdx;
+
+      const modelPane = document.getElementById("pane-model");
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const paneVisible = modelPane && modelPane.classList.contains("active");
+
       const cfgSec = document.getElementById("mannequinConfigSection");
-      if (cfgSec && cfgSec.style.display !== "none") {
-        syncGlidersIn(cfgSec, false);
-      }
       const clothCfg = document.getElementById("clothConfigSection");
-      if (clothCfg && clothCfg.style.display !== "none") {
+      const primCfg = document.getElementById("primitiveConfigSection");
+      const extCfg = document.getElementById("externalModelSection");
+
+      let activeSection = null;
+      if (cfgSec && cfgSec.style.display !== "none") {
+        activeSection = cfgSec;
+        syncGlidersIn(cfgSec, false);
+      } else if (clothCfg && clothCfg.style.display !== "none") {
+        activeSection = clothCfg;
         syncGlidersIn(clothCfg, false);
+      } else if (primCfg && primCfg.style.display !== "none") {
+        activeSection = primCfg;
+        syncGlidersIn(primCfg, false);
+      } else if (extCfg && extCfg.style.display !== "none") {
+        activeSection = extCfg;
+        syncGlidersIn(extCfg, false);
       }
+
+      if (ready && paneVisible && modelChanged && activeSection) {
+        runHorizontalCascade([{ el: activeSection, tier: 0 }], dirSign, "model-cfg");
+      }
+
       const clothHead = document.getElementById("clothPoseHead");
       if (clothHead && clothHead.style.display !== "none") {
         syncGlidersIn(clothHead, false);
@@ -810,6 +861,57 @@ function initListReveals() {
       }
     });
     moModel.observe(modelGrid, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
+
+  // Primitive shape switcher micro-reveal on hint card
+  const primShapeGrid = document.getElementById("primitiveShapeGrid");
+  if (primShapeGrid) {
+    let lastPrimIdx = getActiveIndex(primShapeGrid, ".seg-btn");
+    const moPrim = new MutationObserver(() => {
+      const nextIdx = getActiveIndex(primShapeGrid, ".seg-btn");
+      if (nextIdx === lastPrimIdx) return;
+      const dirSign = nextIdx > lastPrimIdx ? 1 : -1;
+      lastPrimIdx = nextIdx;
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const card = document.getElementById("primitiveHintCard");
+      const pane = document.getElementById("pane-model");
+      if (ready && card && pane && pane.classList.contains("active")) {
+        runHorizontalCascade([{ el: card, tier: 0 }], dirSign, "prim-card");
+      }
+    });
+    moPrim.observe(primShapeGrid, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
+
+  // Stamp mode switcher ("导出画布" <-> "下载 PNG") directional body & CTA reveal
+  const stampModeSeg = document.getElementById("stampModeSeg");
+  if (stampModeSeg) {
+    let lastStampModeIdx = getActiveIndex(stampModeSeg, ".seg-btn");
+    const moStampMode = new MutationObserver(() => {
+      const nextIdx = getActiveIndex(stampModeSeg, ".seg-btn");
+      if (nextIdx === lastStampModeIdx) return;
+      const dirSign = nextIdx > lastStampModeIdx ? 1 : -1;
+      lastStampModeIdx = nextIdx;
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const stampPane = document.getElementById("pane-stamp");
+      if (!stampPane || !stampPane.classList.contains("active")) return;
+      const body = document.getElementById("stampSettingsBody");
+      const label = document.getElementById("primaryStampLabel");
+      if (ready && body) {
+        runHorizontalCascade([{ el: body, tier: 0 }], dirSign, "stamp-mode");
+      }
+      if (ready && label) {
+        playAnim(
+          label,
+          [
+            { opacity: 0.35, transform: `translate3d(${dirSign * 8}px, 0, 0)` },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" }
+          ],
+          { duration: 220, easing: EASE_EXPO }
+        );
+      }
+      if (body) syncGlidersIn(body, false);
+    });
+    moStampMode.observe(stampModeSeg, { subtree: true, attributes: true, attributeFilter: ["class"] });
   }
 
   // Cloth dynamic slider label micro-reveals on preset / obstacle switch
