@@ -775,6 +775,7 @@ export class ClothWorkshop {
     this.state = getDefaultClothState("pleat_skirt");
     this.renderStyle = "clay";
     this.toonOutline = true;
+    this.celConfig = { preset: "anime", outline: 1.0, shadowShift: 0.0, rim: 0.65, deepShadow: 0.55 };
     this.isLightTheme = false;
 
     this.root = new THREE.Group();
@@ -931,6 +932,7 @@ export class ClothWorkshop {
         uInkColor: { value: new THREE.Color(0x273244) },
         uRimColor: { value: new THREE.Color(0xffffff) },
         uShadowShift: { value: -0.34 },
+        uDeepStrength: { value: 1.0 },
         uRimStrength: { value: 0.55 },
         uInkStrength: { value: 0.85 },
         uGraphicMode: { value: 0.0 }, // 1.0 when top-bar Toon mode is also active -> extra crisp 2-tone
@@ -961,6 +963,7 @@ export class ClothWorkshop {
         uniform vec3 uInkColor;
         uniform vec3 uRimColor;
         uniform float uShadowShift;
+        uniform float uDeepStrength;
         uniform float uRimStrength;
         uniform float uInkStrength;
         uniform float uGraphicMode;
@@ -994,7 +997,7 @@ export class ClothWorkshop {
 
           // 2nd crisp deep-shadow step ("二影") on turned shadow side & tucked fold pockets
           float deepMask = smoothstep(-0.34 - aa, -0.34 + aa, shadeSignal) * smoothstep(0.66, 0.76, crevice);
-          vec3 shadowTone = mix(uDeepShadowColor, uShadowColor, deepMask);
+          vec3 shadowTone = mix(uDeepShadowColor, uShadowColor, mix(1.0, deepMask, uDeepStrength));
 
           // Very slight luminous top-bounce gradient in lit & shadow zones (keeps anime clean, never flat plastic)
           float skyGrad = 0.975 + 0.025 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
@@ -1266,9 +1269,18 @@ export class ClothWorkshop {
   }
 
   setRenderStyle(style) {
-    this.renderStyle = style === "toon" || style === "wireframe" ? style : "clay";
+    this.renderStyle = style === "toon" || style === "cel" || style === "wireframe" ? style : "clay";
     this._applyVisualSettings();
     this._syncVisualGeometry();
+  }
+
+  setCelConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    this.celConfig = { ...this.celConfig, ...cfg };
+    if (this.renderStyle === "cel") {
+      this._applyVisualSettings();
+      this._syncVisualGeometry();
+    }
   }
 
   setToonOutline(enabled) {
@@ -1305,10 +1317,50 @@ export class ClothWorkshop {
 
     const amb = Math.max(0.15, Math.min(0.95, this._lightState.ambInt ?? 0.42));
     const key = Math.max(0.6, Math.min(2.6, this._lightState.keyInt ?? 1.75));
+    const isCel = this.renderStyle === "cel";
+    const celShift = isCel ? (Number(this.celConfig.shadowShift) || 0) : 0;
     // Classic Japanese anime 60/40 cel terminator (~ndl = 0.34 at default Rembrandt lighting);
     // higher ambient expands luminous lit zone, dramatic lighting deepens cel shadow shapes!
-    u.uShadowShift.value = -0.34 + (amb - 0.42) * 0.42 + (key - 1.75) * 0.12;
-    u.uRimStrength.value = Math.max(0, Math.min(1.0, (this._lightState.rimInt ?? 0.85) * 0.72));
+    u.uShadowShift.value = -0.34 + (amb - 0.42) * 0.42 + (key - 1.75) * 0.12 + celShift;
+    const baseRim = Math.max(0, Math.min(1.0, (this._lightState.rimInt ?? 0.85) * 0.72));
+    u.uRimStrength.value = isCel ? Math.max(0, Math.min(1.2, (Number(this.celConfig.rim) ?? 0.65) * 1.15)) : baseRim;
+    if (u.uDeepStrength) {
+      u.uDeepStrength.value = isCel ? Math.max(0, Math.min(1.0, Number(this.celConfig.deepShadow) ?? 0.55)) : 1.0;
+    }
+
+    if (isCel) {
+      const pid = this.celConfig.preset || "anime";
+      if (pid === "warm") {
+        u.uBaseColor.value.setHex(0xfff8ee);
+        u.uShadowColor.value.setHex(0xcab4c6);
+        u.uDeepShadowColor.value.setHex(0x977c99);
+        u.uInkColor.value.setHex(0x3b2a34);
+        u.uRimColor.value.setHex(0xfff3d4);
+      } else if (pid === "vivid") {
+        u.uBaseColor.value.setHex(0xffffff);
+        u.uShadowColor.value.setHex(0x9cb3da);
+        u.uDeepShadowColor.value.setHex(0x677da8);
+        u.uInkColor.value.setHex(0x182130);
+        u.uRimColor.value.setHex(0xe6f5ff);
+      } else if (pid === "mono") {
+        u.uBaseColor.value.setHex(0xffffff);
+        u.uShadowColor.value.setHex(0xb9c0ca);
+        u.uDeepShadowColor.value.setHex(0x6e7784);
+        u.uInkColor.value.setHex(0x14181e);
+        u.uRimColor.value.setHex(0xffffff);
+      } else {
+        u.uBaseColor.value.setHex(0xfaf8f5);
+        u.uShadowColor.value.setHex(0xb7c7e2);
+        u.uDeepShadowColor.value.setHex(0x899ec2);
+        u.uInkColor.value.setHex(0x243044);
+        u.uRimColor.value.setHex(0xffffff);
+      }
+      return;
+    }
+
+    u.uBaseColor.value.setHex(0xfaf8f5);
+    u.uInkColor.value.setHex(0x273244);
+    u.uRimColor.value.setHex(0xffffff);
 
     // Clean airy cool-blue anime 1st shadow ("一影") & crisp 2nd shadow ("二影")
     const shadowLuma = Math.max(0.72, Math.min(0.88, 0.74 + amb * 0.16));
@@ -2769,7 +2821,7 @@ export class ClothWorkshop {
   _getActivePropMat() {
     if (this.renderStyle === "wireframe") return this.materials.propWire;
     if (this.state.propVis === "ghost") return this.materials.propGhost;
-    if (this.renderStyle === "toon") return this.materials.propToon;
+    if (this.renderStyle === "toon" || this.renderStyle === "cel") return this.materials.propToon;
     return this.materials.propClay;
   }
 
@@ -2777,7 +2829,9 @@ export class ClothWorkshop {
     const f = CLOTH_FABRIC_MAP[this.state.fabric] || CLOTH_FABRICS[1];
     const sDef = CLOTH_STYLE_MAP[this.state.style] || CLOTH_STYLES[1];
     const style = this.renderStyle;
-    const isToon = style === "toon";
+    const isCel = style === "cel";
+    const isToon = style === "toon" || isCel;
+    const outlineOn = isCel ? (Number(this.celConfig.outline) > 0.01) : !!this.toonOutline;
     const tex = this.patterns[this.state.pattern] || null;
 
     this.materials.clay.map = tex;
@@ -2794,9 +2848,11 @@ export class ClothWorkshop {
     const u = this.materials.animeCel.uniforms;
     u.uMap.value = tex;
     u.uHasMap.value = tex ? 1.0 : 0.0;
-    // Slightly crisper cel cut in "简洁"/"块面", softly anti-aliased in "自然"
-    u.uGraphicMode.value = sDef.id === "natural" ? 0.0 : 0.45;
-    u.uInkStrength.value = (isToon && this.toonOutline) ? 0.85 : 0.0;
+    // Slightly crisper cel cut in "简洁"/"块面", extra crisp in cel mode
+    u.uGraphicMode.value = isCel ? 0.85 : (sDef.id === "natural" ? 0.0 : 0.45);
+    u.uInkStrength.value = (isToon && outlineOn)
+      ? (isCel ? Math.min(1.2, 0.45 + (Number(this.celConfig.outline) || 1.0) * 0.45) : 0.85)
+      : 0.0;
     this.setLightState(this._lightState);
 
     if (this.clothMesh && this.clothWireMesh) {
@@ -2829,7 +2885,7 @@ export class ClothWorkshop {
     });
 
     if (this.borderLines) {
-      this.borderLines.visible = isToon && this.toonOutline;
+      this.borderLines.visible = isToon && outlineOn;
       this.materials.borderMat.color.setHex(this.isLightTheme ? 0x222d3e : 0x243042);
       this.materials.borderMat.opacity = 0.78;
     }
@@ -3679,7 +3735,9 @@ export class ClothWorkshop {
     const sDef = CLOTH_STYLE_MAP[this.state.style] || CLOTH_STYLES[1];
     const styleId = sDef.id;
     const isSimple = styleId === "simple";
-    const isToon = this.renderStyle === "toon";
+    const isCel = this.renderStyle === "cel";
+    const isToon = this.renderStyle === "toon" || isCel;
+    const outlineOn = isCel ? (Number(this.celConfig.outline) > 0.01) : !!this.toonOutline;
     const aoAccum = this.aoAccum;
     const aoCount = this.aoCount;
     aoAccum.fill(0);
@@ -3754,7 +3812,7 @@ export class ClothWorkshop {
     }
 
     // Update clean anime border outline segments whenever Toon/Anime shading + outline is active
-    if (this.borderGeo && this.borderEdges && isToon && this.toonOutline) {
+    if (this.borderGeo && this.borderEdges && isToon && outlineOn) {
       const bEdges = this.borderEdges;
       const bArr = this.borderPosArr;
       for (let i = 0; i < bEdges.length; i++) {

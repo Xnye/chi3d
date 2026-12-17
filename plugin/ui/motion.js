@@ -101,10 +101,15 @@ function syncGlidersIn(rootEl, animate = false) {
   }
 }
 
+function isLayoutSuspended() {
+  const cl = document.body.classList;
+  return cl.contains("window-resizing") || cl.contains("host-collapsed");
+}
+
 function flushDirtyGliders() {
   gliderFlushRaf = 0;
   if (dirtyGliders.size === 0) return;
-  if (document.body.classList.contains("window-resizing")) return;
+  if (isLayoutSuspended()) return;
 
   const batch = Array.from(dirtyGliders);
   dirtyGliders.clear();
@@ -242,7 +247,7 @@ function flushDirtyGliders() {
 const sharedResizeObserver =
   typeof ResizeObserver === "function"
     ? new ResizeObserver((entries) => {
-        if (document.body.classList.contains("window-resizing")) return;
+        if (isLayoutSuspended()) return;
         for (let i = 0; i < entries.length; i++) {
           const ctrl = containerToGlider.get(entries[i].target);
           if (ctrl) scheduleGliderSync(ctrl, false);
@@ -530,12 +535,12 @@ function collectPaneTiers(pane) {
   }
 
   if (id === "pane-light") {
-    const topGrid = pane.querySelector(".light-top-grid");
-    const lens = pane.querySelector(".lens-block");
-    const sliders = pane.querySelector(".light-sliders-grid");
-    if (topGrid) items.push({ el: topGrid, tier: 0 });
-    if (lens) items.push({ el: lens, tier: 1 });
-    if (sliders) items.push({ el: sliders, tier: 2 });
+    const bar = pane.querySelector(".sheet-bar");
+    if (bar) items.push({ el: bar, tier: 0 });
+    const activeSub = pane.querySelector("#renderBody > .render-sub-pane.active");
+    if (activeSub) {
+      items.push(...collectRenderSubTiers(activeSub, 1));
+    }
     return items;
   }
 
@@ -577,7 +582,42 @@ function collectPaneTiers(pane) {
     return collectClothSubTiers(pane, 0);
   }
 
+  if (pane.classList.contains("render-sub-pane")) {
+    return collectRenderSubTiers(pane, 0);
+  }
+
   return [{ el: pane, tier: 0 }];
+}
+
+function collectRenderSubTiers(renderSub, baseTier = 0) {
+  const items = [];
+  if (!renderSub) return items;
+  if (renderSub.id === "renderSub-style") {
+    const modeRow = renderSub.querySelector(":scope > .inline-cfg-row");
+    const celPanel = renderSub.querySelector("#celConfigPanel");
+    const modeCard = renderSub.querySelector("#renderModeCard");
+    if (modeRow) items.push({ el: modeRow, tier: baseTier });
+    if (celPanel && celPanel.style.display !== "none") {
+      items.push({ el: celPanel, tier: baseTier + 1 });
+    } else if (modeCard && modeCard.style.display !== "none") {
+      items.push({ el: modeCard, tier: baseTier + 1 });
+    }
+  } else if (renderSub.id === "renderSub-light") {
+    const topGrid = renderSub.querySelector(".light-top-grid");
+    const sliders = renderSub.querySelector(".light-sliders-grid");
+    if (topGrid) items.push({ el: topGrid, tier: baseTier });
+    if (sliders) items.push({ el: sliders, tier: baseTier + 1 });
+  } else if (renderSub.id === "renderSub-lens") {
+    const lens = renderSub.querySelector(".lens-block");
+    const presets = renderSub.querySelector(".lens-presets-block");
+    const hint = renderSub.querySelector(".lens-hint-row");
+    if (lens) items.push({ el: lens, tier: baseTier });
+    if (presets) items.push({ el: presets, tier: baseTier + 1 });
+    if (hint) items.push({ el: hint, tier: baseTier + 2 });
+  } else {
+    items.push({ el: renderSub, tier: baseTier });
+  }
+  return items;
 }
 
 function collectClothSubTiers(clothSub, baseTier = 0) {
@@ -693,6 +733,7 @@ function initDirectionalPanes() {
   initDirectionalGroup(document.getElementById("inspectorSheet"), ".sheet-pane", "main-pane", true);
   initDirectionalGroup(document.getElementById("poseMannequinSection"), ".sub-pane", "pose-sub", false);
   initDirectionalGroup(document.getElementById("poseSub-cloth"), ".cloth-sub-pane", "cloth-sub", false);
+  initDirectionalGroup(document.getElementById("renderBody"), ".render-sub-pane", "render-sub", false);
 }
 
 // ============================================================
@@ -1067,7 +1108,6 @@ function bootMotion() {
 
   window.addEventListener("chi3d-resize-end", () => {
     syncGlidersIn(null, false);
-    requestAnimationFrame(() => syncGlidersIn(null, false));
   });
 
   requestAnimationFrame(() => {

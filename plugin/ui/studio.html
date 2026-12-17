@@ -28,6 +28,13 @@
               <path d="M8 2.5a5.5 5.5 0 0 1 0 11V2.5z" fill="currentColor"/>
             </svg>
           </button>
+          <button class="seg-btn" data-style="cel" data-help="三渲二" aria-label="三渲二">
+            <svg class="ic" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M9.6 2.8A5.5 5.5 0 0 1 4.2 12c2.8-.6 4.9-3.1 5.4-9.2z" fill="currentColor" fill-opacity="0.72"/>
+              <path d="M5.2 5.4a3.4 3.4 0 0 1 2.5-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </button>
           <button class="seg-btn" data-style="wireframe" data-help="透视线框" aria-label="透视线框">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
               <circle cx="8" cy="8" r="5.5"/>
@@ -328,7 +335,7 @@
               <div class="prim-hint-title" id="primitiveHintTitle">透视参照盒</div>
               <div class="prim-hint-desc" id="primitiveHintDesc">适合练习透视结构与基础三大面光影</div>
             </div>
-            <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnPrimToLight">调整光影 ▸</button>
+            <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnPrimToLight">渲染设置 ▸</button>
           </div>
         </div>
 
@@ -456,7 +463,7 @@
           <p class="empty-msg">当前为静态参考模型，切回「人偶素体」即可使用动作库、IK 拉拽与关节精调</p>
           <div class="empty-actions">
             <button class="flat-btn flat-btn--accent" id="btnSwitchMannequin">切换为人偶素体</button>
-            <button class="flat-btn" id="btnEmptyToLight">调整光影</button>
+            <button class="flat-btn" id="btnEmptyToLight">渲染设置</button>
           </div>
         </div>
 
@@ -673,55 +680,129 @@
         </div>
       </div>
 
-      <!-- Panel 3: LIGHTING & LENS -->
+      <!-- Panel 3: RENDERING (Shading & Cel / Lighting / Lens) -->
       <div class="sheet-pane" id="pane-light">
-        <div class="light-top-grid">
-          <div class="light-pad-col">
-            <div class="light-pad-wrap" id="lightPadWrap" title="拖动控制主光方向">
-              <canvas id="lightSphereCanvas" width="120" height="120"></canvas>
-            </div>
-            <div class="light-pad-meta" id="lightAngleReadout">42° / 46°</div>
+        <div class="sheet-bar" id="renderSheetBar">
+          <div class="tab-strip tab-strip--underline" id="renderSubSeg" data-glider="underline" role="tablist" aria-label="渲染设置分类">
+            <button class="tab-btn active" data-render-sub="style" role="tab">着色</button>
+            <button class="tab-btn" data-render-sub="light" role="tab">布光</button>
+            <button class="tab-btn" data-render-sub="lens" role="tab">镜头</button>
           </div>
-          <div class="light-right-col">
-            <div class="sec-row">
-              <span class="ui-label">打光预设</span>
-              <div class="light-head-actions">
-                <button class="text-btn text-btn--pill" id="btnToonOutline" title="动漫二分模式下开关布料轮廓描边" aria-pressed="true" style="display:none;">描边</button>
-                <button class="text-btn" id="btnResetLight" title="恢复伦勃朗默认布光">默认</button>
+          <div class="sheet-actions">
+            <button class="text-btn text-btn--pill" id="btnToonOutline" title="动漫二分模式下开关布料轮廓描边" aria-pressed="true" style="display:none;">描边</button>
+            <button class="text-btn" id="btnResetRenderSub" title="恢复当前页默认参数">默认</button>
+          </div>
+        </div>
+
+        <div class="render-body" id="renderBody">
+          <!-- Sub-pane A: Shading Mode & Cel-Shading (三渲二) -->
+          <div class="render-sub-pane active" id="renderSub-style">
+            <div class="inline-cfg-row">
+              <span class="ui-label">模式</span>
+              <div class="seg seg--fill" id="renderModeSeg" data-glider="accent" role="group" aria-label="渲染模式">
+                <button class="seg-btn active" data-style="clay">素模</button>
+                <button class="seg-btn" data-style="toon">二分</button>
+                <button class="seg-btn" data-style="cel">三渲二</button>
+                <button class="seg-btn" data-style="wireframe">线框</button>
+                <button class="seg-btn" data-style="original" id="btnRenderOriginalMat" style="display:none;">原材质</button>
               </div>
             </div>
-            <div class="seg seg--grid3" id="lightPresetGrid" data-glider="accent"></div>
-          </div>
-        </div>
-        <div class="lens-block">
-          <div class="sec-row">
-            <span class="ui-label">镜头焦距</span>
-            <span class="ui-val focal-readout" id="fovReadout" title="点击恢复 50mm 标准镜头">50mm · 标准</span>
-          </div>
-          <div class="range-wrap">
-            <span class="range-zero-tick" id="focalStdTick" style="left:calc(6px + (100% - 12px) * 0.4434);"></span>
-            <input type="range" id="slFocal" min="0" max="1000" step="1" value="443" aria-label="镜头焦距" title="拖动连续变焦 (12mm–300mm)，双击恢复 50mm">
-          </div>
-        </div>
-        <div class="light-sliders-grid">
-          <div class="param-row">
-            <div class="param-meta"><span>主光强</span><span class="num resettable" id="valKeyInt" title="点击恢复默认">1.75</span></div>
-            <input type="range" id="slKeyInt" min="0" max="2.5" step="0.05" value="1.75">
-          </div>
-          <div class="param-row">
-            <div class="param-meta"><span>环境补光</span><span class="num resettable" id="valAmbInt" title="点击恢复默认">0.42</span></div>
-            <input type="range" id="slAmbInt" min="0.1" max="1.2" step="0.02" value="0.42">
-          </div>
-          <div class="param-row">
-            <div class="param-meta"><span>轮廓方位</span><span class="num resettable" id="valRimAz" title="点击恢复默认">-135°</span></div>
-            <div class="range-wrap">
-              <span class="range-zero-tick" style="left:50%;"></span>
-              <input type="range" id="slRimAz" min="-180" max="180" step="1" value="-135">
+
+            <div class="cel-panel" id="celConfigPanel" style="display:none;">
+              <div class="inline-cfg-row">
+                <span class="ui-label">色系</span>
+                <div class="seg seg--fill" id="celPresetSeg" data-glider="accent" role="group" aria-label="三渲二色系"></div>
+              </div>
+              <div class="render-sliders-grid">
+                <div class="param-row">
+                  <div class="param-meta"><span>描边粗细</span><span class="num resettable" id="valCelOutline" title="点击恢复默认">1.0×</span></div>
+                  <input type="range" id="slCelOutline" min="0" max="2.0" step="0.1" value="1.0">
+                </div>
+                <div class="param-row">
+                  <div class="param-meta"><span>明暗偏移</span><span class="num resettable" id="valCelShift" title="点击恢复默认">0%</span></div>
+                  <div class="range-wrap">
+                    <span class="range-zero-tick" style="left:50%;"></span>
+                    <input type="range" id="slCelShift" min="-45" max="45" step="1" value="0">
+                  </div>
+                </div>
+                <div class="param-row">
+                  <div class="param-meta"><span>边缘高光</span><span class="num resettable" id="valCelRim" title="点击恢复默认">65%</span></div>
+                  <input type="range" id="slCelRim" min="0" max="100" step="5" value="65">
+                </div>
+                <div class="param-row">
+                  <div class="param-meta"><span>二影深度</span><span class="num resettable" id="valCelDeep" title="点击恢复默认">55%</span></div>
+                  <input type="range" id="slCelDeep" min="0" max="100" step="5" value="55">
+                </div>
+              </div>
+            </div>
+
+            <div class="render-mode-card" id="renderModeCard">
+              <div class="render-mode-copy">
+                <div class="render-mode-title" id="renderModeTitle">石膏素模</div>
+                <div class="render-mode-desc" id="renderModeDesc">柔和物理明暗过渡，适合观察体块转折与三大面光影</div>
+              </div>
+              <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnQuickEnableCel" type="button">开启三渲二 ▸</button>
             </div>
           </div>
-          <div class="param-row">
-            <div class="param-meta"><span>轮廓光强</span><span class="num resettable" id="valRimInt" title="点击恢复默认">0.85</span></div>
-            <input type="range" id="slRimInt" min="0" max="2.0" step="0.05" value="0.85">
+
+          <!-- Sub-pane B: Lighting Sphere, Presets & Sliders -->
+          <div class="render-sub-pane" id="renderSub-light">
+            <div class="light-top-grid">
+              <div class="light-pad-col">
+                <div class="light-pad-wrap" id="lightPadWrap" title="拖动控制主光方向">
+                  <canvas id="lightSphereCanvas" width="120" height="120"></canvas>
+                </div>
+                <div class="light-pad-meta" id="lightAngleReadout">42° / 46°</div>
+              </div>
+              <div class="light-right-col">
+                <div class="sec-row">
+                  <span class="ui-label">打光预设</span>
+                </div>
+                <div class="seg seg--grid3" id="lightPresetGrid" data-glider="accent"></div>
+              </div>
+            </div>
+            <div class="light-sliders-grid">
+              <div class="param-row">
+                <div class="param-meta"><span>主光强</span><span class="num resettable" id="valKeyInt" title="点击恢复默认">1.75</span></div>
+                <input type="range" id="slKeyInt" min="0" max="2.5" step="0.05" value="1.75">
+              </div>
+              <div class="param-row">
+                <div class="param-meta"><span>环境补光</span><span class="num resettable" id="valAmbInt" title="点击恢复默认">0.42</span></div>
+                <input type="range" id="slAmbInt" min="0.1" max="1.2" step="0.02" value="0.42">
+              </div>
+              <div class="param-row">
+                <div class="param-meta"><span>轮廓方位</span><span class="num resettable" id="valRimAz" title="点击恢复默认">-135°</span></div>
+                <div class="range-wrap">
+                  <span class="range-zero-tick" style="left:50%;"></span>
+                  <input type="range" id="slRimAz" min="-180" max="180" step="1" value="-135">
+                </div>
+              </div>
+              <div class="param-row">
+                <div class="param-meta"><span>轮廓光强</span><span class="num resettable" id="valRimInt" title="点击恢复默认">0.85</span></div>
+                <input type="range" id="slRimInt" min="0" max="2.0" step="0.05" value="0.85">
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-pane C: Camera Lens & Focal Presets -->
+          <div class="render-sub-pane" id="renderSub-lens">
+            <div class="lens-block">
+              <div class="sec-row">
+                <span class="ui-label">镜头焦距</span>
+                <span class="ui-val focal-readout" id="fovReadout" title="点击恢复 50mm 标准镜头">50mm · 标准</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" id="focalStdTick" style="left:calc(6px + (100% - 12px) * 0.4434);"></span>
+                <input type="range" id="slFocal" min="0" max="1000" step="1" value="443" aria-label="镜头焦距" title="拖动连续变焦 (12mm–300mm)，双击恢复 50mm">
+              </div>
+            </div>
+            <div class="lens-presets-block">
+              <span class="ui-label">常用焦段</span>
+              <div class="seg seg--fill" id="focalPresetSeg" data-glider="accent" role="group" aria-label="常用焦段预设"></div>
+            </div>
+            <div class="lens-hint-row">
+              <span class="micro-hint" id="lensHintText">50mm 接近人眼自然透视，适合日常立绘与比例参考</span>
+            </div>
           </div>
         </div>
       </div>
@@ -818,12 +899,13 @@
           </svg>
           <span>姿态</span>
         </button>
-        <button class="dock-tab" data-tab="light" role="tab" title="打光与镜头">
+        <button class="dock-tab" data-tab="light" role="tab" title="渲染、光影与镜头">
           <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="8" cy="8" r="2.8"/>
-            <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1"/>
+            <circle cx="8" cy="8" r="5.2"/>
+            <path d="M9.4 3.1A5.2 5.2 0 0 1 4.4 11.7c2.6-.6 4.5-2.9 5-8.6z" fill="currentColor" fill-opacity="0.32" stroke="none"/>
+            <path d="M5.4 5.6a3.1 3.1 0 0 1 2.4-1.1"/>
           </svg>
-          <span>光影</span>
+          <span>渲染</span>
         </button>
         <button class="dock-tab" data-tab="stamp" role="tab" title="落图与导出设置">
           <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">

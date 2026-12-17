@@ -127,6 +127,84 @@ export const LIGHT_PRESETS = [
   { id: "dramatic", name: "戏剧侧光", keyAz: 88, keyEl: 16, keyInt: 2.15, rimAz: -98, rimInt: 0.70, ambInt: 0.22 }
 ];
 
+export const CEL_PRESETS = [
+  {
+    id: "anime",
+    name: "日系清透",
+    short: "日系",
+    litTint: 0xffffff,
+    shadowTint: 0xb7c7e2,
+    deepTint: 0x899ec2,
+    rimColor: 0xffffff,
+    inkColor: 0x243044,
+    dot: "linear-gradient(135deg, #fbf9f5 48%, #9ab1d6 52%)"
+  },
+  {
+    id: "warm",
+    name: "暖阳动画",
+    short: "暖阳",
+    litTint: 0xfff8ee,
+    shadowTint: 0xcab4c6,
+    deepTint: 0x977c99,
+    rimColor: 0xfff3d4,
+    inkColor: 0x3b2a34,
+    dot: "linear-gradient(135deg, #fff5e6 48%, #c2a5bc 52%)"
+  },
+  {
+    id: "vivid",
+    name: "赛璐璐高反差",
+    short: "赛璐璐",
+    litTint: 0xffffff,
+    shadowTint: 0x9cb3da,
+    deepTint: 0x677da8,
+    rimColor: 0xe6f5ff,
+    inkColor: 0x182130,
+    dot: "linear-gradient(135deg, #ffffff 48%, #7691c4 52%)"
+  },
+  {
+    id: "mono",
+    name: "黑白漫画",
+    short: "漫画",
+    litTint: 0xffffff,
+    shadowTint: 0xb9c0ca,
+    deepTint: 0x6e7784,
+    rimColor: 0xffffff,
+    inkColor: 0x14181e,
+    dot: "linear-gradient(135deg, #ffffff 48%, #68707c 52%)"
+  }
+];
+
+export const CEL_PRESET_MAP = Object.create(null);
+for (const p of CEL_PRESETS) CEL_PRESET_MAP[p.id] = p;
+
+export const DEFAULT_CEL_CONFIG = {
+  preset: "anime",
+  outline: 1.0,
+  shadowShift: 0.0,
+  rim: 0.65,
+  deepShadow: 0.55
+};
+
+export function normalizeCelConfig(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const preset = typeof src.preset === "string" && CEL_PRESET_MAP[src.preset]
+    ? src.preset
+    : DEFAULT_CEL_CONFIG.preset;
+  const outline = Number.isFinite(Number(src.outline))
+    ? Math.max(0, Math.min(2.0, Math.round(Number(src.outline) * 10) / 10))
+    : DEFAULT_CEL_CONFIG.outline;
+  const shadowShift = Number.isFinite(Number(src.shadowShift))
+    ? Math.max(-0.45, Math.min(0.45, Math.round(Number(src.shadowShift) * 100) / 100))
+    : DEFAULT_CEL_CONFIG.shadowShift;
+  const rim = Number.isFinite(Number(src.rim))
+    ? Math.max(0, Math.min(1.0, Math.round(Number(src.rim) * 100) / 100))
+    : DEFAULT_CEL_CONFIG.rim;
+  const deepShadow = Number.isFinite(Number(src.deepShadow))
+    ? Math.max(0, Math.min(1.0, Math.round(Number(src.deepShadow) * 100) / 100))
+    : DEFAULT_CEL_CONFIG.deepShadow;
+  return { preset, outline, shadowShift, rim, deepShadow };
+}
+
 export function focalToFovDeg(mm) {
   const safeMm = Math.max(FOCAL_MIN_MM, Math.min(FOCAL_MAX_MM, Number(mm) || FOCAL_DEFAULT_MM));
   return 2 * Math.atan(12 / safeMm) * RAD2DEG;
@@ -236,6 +314,7 @@ export class Chi3DScene {
     this.viewLocked = false;
 
     this.toonTex = createToonGradientTexture();
+    this.celConfig = normalizeCelConfig(null);
     this.materials = this._createMaterials();
     this.renderStyle = "clay";
     this.toonOutline = true;
@@ -279,6 +358,7 @@ export class Chi3DScene {
     this.standaloneFootCtrl = null;
     this.selectedJointId = null;
     this.wireOverlays = [];
+    this.celOutlines = [];
     this.pose = normalizePose(null);
     this.extremities = normalizeExtremities(null);
 
@@ -442,6 +522,15 @@ export class Chi3DScene {
       opacity: 0.58
     });
 
+    const celBody = this._createCelMaterial(0xf5f0e9);
+    const celJoint = this._createCelMaterial(0xd5ccc0);
+    const celMuscle = this._createCelMaterial(0xf0dfd5);
+    const celTendon = this._createCelMaterial(0xf6f1e8);
+    const celBone = this._createCelMaterial(0xfaf5ed);
+    const celCore = this._createCelMaterial(0xe3d2c8);
+    const celSelected = this._createCelMaterial(0x8eb8dc);
+    const celOutline = this._createCelOutlineMaterial();
+
     return {
       clay: {
         body: clayBody,
@@ -461,9 +550,241 @@ export class Chi3DScene {
         core: toonCore,
         selected: toonSelected
       },
+      cel: {
+        body: celBody,
+        joint: celJoint,
+        muscle: celMuscle,
+        tendon: celTendon,
+        bone: celBone,
+        core: celCore,
+        selected: celSelected
+      },
+      celOutline,
       wire: { occluder: wireOccluder, line: wireLine, selected: wireSelected, skinned: wireSkinned },
       guideLine
     };
+  }
+
+  _createCelMaterial(baseColorHex, opts = {}) {
+    const preset = CEL_PRESET_MAP[this.celConfig.preset] || CEL_PRESETS[0];
+    const hasMap = Boolean(opts.map);
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uKeyDir: { value: new THREE.Vector3(0.46, 0.72, 0.52).normalize() },
+        uRimDir: { value: new THREE.Vector3(-0.64, 0.41, -0.64).normalize() },
+        uKeyInt: { value: 1.75 },
+        uAmbInt: { value: 0.42 },
+        uRimInt: { value: 0.55 },
+        uBaseColor: { value: new THREE.Color(baseColorHex) },
+        uLitTint: { value: new THREE.Color(preset.litTint) },
+        uShadowTint: { value: new THREE.Color(preset.shadowTint) },
+        uDeepTint: { value: new THREE.Color(preset.deepTint) },
+        uRimColor: { value: new THREE.Color(preset.rimColor) },
+        uInkColor: { value: new THREE.Color(preset.inkColor) },
+        uShadowShift: { value: this.celConfig.shadowShift },
+        uDeepStrength: { value: this.celConfig.deepShadow },
+        uGrazingInk: { value: opts.grazingInk ? 0.65 : 0.16 },
+        uHasMap: { value: hasMap ? 1.0 : 0.0 },
+        uMap: { value: opts.map || null }
+      },
+      vertexShader: `
+        #include <common>
+        #include <skinning_pars_vertex>
+        varying vec3 vWorldNormal;
+        varying vec3 vWorldPos;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 objectNormal = vec3(normal);
+          vec3 transformed = vec3(position);
+          #include <skinbase_vertex>
+          #include <skinnormal_vertex>
+          #include <skinning_vertex>
+          vec4 wp = modelMatrix * vec4(transformed, 1.0);
+          vWorldPos = wp.xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uKeyDir;
+        uniform vec3 uRimDir;
+        uniform float uKeyInt;
+        uniform float uAmbInt;
+        uniform float uRimInt;
+        uniform vec3 uBaseColor;
+        uniform vec3 uLitTint;
+        uniform vec3 uShadowTint;
+        uniform vec3 uDeepTint;
+        uniform vec3 uRimColor;
+        uniform vec3 uInkColor;
+        uniform float uShadowShift;
+        uniform float uDeepStrength;
+        uniform float uGrazingInk;
+        uniform float uHasMap;
+        uniform sampler2D uMap;
+
+        varying vec3 vWorldNormal;
+        varying vec3 vWorldPos;
+        varying vec2 vUv;
+
+        void main() {
+          vec3 N = normalize(vWorldNormal);
+          if (!gl_FrontFacing) N = -N;
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uKeyDir);
+          vec3 R = normalize(uRimDir);
+
+          vec3 baseCol = uBaseColor;
+          if (uHasMap > 0.5) {
+            baseCol *= texture2D(uMap, vUv).rgb;
+          }
+
+          float ndl = dot(N, L);
+          float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+          // Crisp anime cel terminator with subtle anti-aliased edge
+          float shadeSignal = ndl + uShadowShift;
+          float aa = 0.022;
+          float litMask = smoothstep(-aa, aa, shadeSignal);
+
+          // Optional 2nd shadow step ("二影")
+          float deepMask = smoothstep(-0.36 - aa, -0.36 + aa, shadeSignal);
+          float deepMix = mix(1.0, deepMask, uDeepStrength);
+
+          // Ambient fill subtly lifts shadow tones so lighting sliders stay responsive
+          float ambLift = clamp((uAmbInt - 0.42) * 0.28, -0.10, 0.22);
+          float keyGain = clamp(0.86 + (uKeyInt - 1.2) * 0.14, 0.72, 1.12);
+
+          vec3 shadow1 = clamp(baseCol * uShadowTint + vec3(ambLift * 0.5), 0.0, 1.0);
+          vec3 shadow2 = clamp(baseCol * uDeepTint + vec3(ambLift * 0.35), 0.0, 1.0);
+          vec3 shadowTone = mix(shadow2, shadow1, deepMix);
+
+          float skyGrad = 0.97 + 0.03 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 litTone = clamp(baseCol * uLitTint * skyGrad * keyGain, 0.0, 1.0);
+
+          vec3 col = mix(shadowTone, litTone, litMask);
+
+          // Subtle anime specular spot on lit side
+          vec3 H = normalize(L + V);
+          float spec = smoothstep(0.955, 0.972, dot(N, H)) * litMask * 0.16;
+          col = mix(col, uRimColor, spec);
+
+          // Crisp anime rim highlight along silhouette
+          float rimDot = max(0.0, dot(N, R));
+          float fresnel = 1.0 - ndv;
+          float rimVal = fresnel * (0.28 + 0.72 * smoothstep(-0.15, 0.45, rimDot));
+          float rimMask = smoothstep(0.54, 0.63, rimVal) * clamp(uRimInt, 0.0, 1.4);
+          col = mix(col, uRimColor, clamp(rimMask * 0.48, 0.0, 0.52));
+
+          // Subtle grazing silhouette ink contour (also gives skinned meshes crisp edges)
+          if (uGrazingInk > 0.01) {
+            float gInk = (1.0 - smoothstep(0.10, 0.22, ndv)) * uGrazingInk;
+            col = mix(col, uInkColor, gInk);
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+        }
+      `,
+      side: opts.side !== undefined ? opts.side : THREE.FrontSide
+    });
+  }
+
+  _createCelOutlineMaterial() {
+    const preset = CEL_PRESET_MAP[this.celConfig.preset] || CEL_PRESETS[0];
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uInkColor: { value: new THREE.Color(preset.inkColor) },
+        uOutlineWidth: { value: this.celConfig.outline },
+        uAspect: { value: 1.0 }
+      },
+      vertexShader: `
+        uniform float uOutlineWidth;
+        uniform float uAspect;
+        void main() {
+          vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec3 viewNormal = normalize(normalMatrix * normal);
+          vec2 clipNorm = (mat3(projectionMatrix) * viewNormal).xy;
+          float len = length(clipNorm);
+          vec2 dir = len > 1e-5 ? (clipNorm / len) : vec2(0.0);
+          float scale = uOutlineWidth * 0.0040;
+          vec2 aspectScale = vec2(uAspect > 0.01 ? (1.0 / uAspect) : 1.0, 1.0);
+          clipPos.xy += dir * scale * aspectScale * clipPos.w;
+          clipPos.z += 0.00035 * clipPos.w;
+          gl_Position = clipPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uInkColor;
+        void main() {
+          gl_FragColor = vec4(uInkColor, 1.0);
+          #include <colorspace_fragment>
+        }
+      `,
+      side: THREE.BackSide,
+      depthWrite: true
+    });
+  }
+
+  _syncCelUniforms() {
+    const ls = this.lightState;
+    const cfg = this.celConfig;
+    const preset = CEL_PRESET_MAP[cfg.preset] || CEL_PRESETS[0];
+
+    const kAz = ls.keyAz * DEG2RAD;
+    const kEl = ls.keyEl * DEG2RAD;
+    const kx = Math.cos(kEl) * Math.sin(kAz);
+    const ky = Math.sin(kEl);
+    const kz = Math.cos(kEl) * Math.cos(kAz);
+
+    const rAz = ls.rimAz * DEG2RAD;
+    const rEl = 24 * DEG2RAD;
+    const rx = Math.cos(rEl) * Math.sin(rAz);
+    const ry = Math.sin(rEl);
+    const rz = Math.cos(rEl) * Math.cos(rAz);
+
+    const rimEffective = cfg.rim * Math.max(0.25, Math.min(1.6, ls.rimInt * 0.95));
+    const applyToMat = (mat, isSkinned = false) => {
+      if (!mat || !mat.uniforms || !mat.uniforms.uKeyDir) return;
+      const u = mat.uniforms;
+      u.uKeyDir.value.set(kx, ky, kz).normalize();
+      u.uRimDir.value.set(rx, ry, rz).normalize();
+      u.uKeyInt.value = ls.keyInt;
+      u.uAmbInt.value = ls.ambInt;
+      u.uRimInt.value = rimEffective;
+      u.uLitTint.value.setHex(preset.litTint);
+      u.uShadowTint.value.setHex(preset.shadowTint);
+      u.uDeepTint.value.setHex(preset.deepTint);
+      u.uRimColor.value.setHex(preset.rimColor);
+      u.uInkColor.value.setHex(preset.inkColor);
+      u.uShadowShift.value = cfg.shadowShift;
+      u.uDeepStrength.value = cfg.deepShadow;
+      u.uGrazingInk.value = cfg.outline > 0.01
+        ? (isSkinned ? Math.min(0.85, 0.35 + cfg.outline * 0.32) : Math.min(0.32, cfg.outline * 0.14))
+        : 0.0;
+    };
+
+    for (const key of Object.keys(this.materials.cel)) {
+      applyToMat(this.materials.cel[key], false);
+    }
+
+    if (this.materials.celOutline) {
+      const ou = this.materials.celOutline.uniforms;
+      ou.uInkColor.value.setHex(preset.inkColor);
+      ou.uOutlineWidth.value = cfg.outline;
+      ou.uAspect.value = this.camera ? this.camera.aspect : 1.0;
+    }
+
+    // Also update cached external cel materials if present
+    for (const ext of this.externalModels) {
+      if (!ext || !ext.root) continue;
+      ext.root.traverse((n) => {
+        if (n.isMesh && n.userData && n.userData.celMaterial) {
+          applyToMat(n.userData.celMaterial, !!n.isSkinnedMesh);
+        }
+      });
+    }
   }
 
   _createPivotGizmo() {
@@ -617,6 +938,7 @@ export class Chi3DScene {
 
   _clearSubject() {
     this.wireOverlays = [];
+    this.celOutlines = [];
     this.mannequinJoints = Object.create(null);
     this.mannequinHandRigs = Object.create(null);
     this.mannequinFootRigs = Object.create(null);
@@ -644,6 +966,10 @@ export class Chi3DScene {
     const disposedTex = new Set();
     entry.root.traverse((n) => {
       if (n.geometry) n.geometry.dispose();
+      if (n.userData && n.userData.celMaterial && typeof n.userData.celMaterial.dispose === "function") {
+        n.userData.celMaterial.dispose();
+        n.userData.celMaterial = null;
+      }
       const orig = n.userData && n.userData.origMaterial;
       if (orig) {
         const list = Array.isArray(orig) ? orig : [orig];
@@ -719,6 +1045,9 @@ export class Chi3DScene {
       this.clothWorkshop.setLightTheme(this._isLightTheme);
       this.clothWorkshop.setLightState(this.lightState);
       this.clothWorkshop.setToonOutline(this.toonOutline);
+      if (typeof this.clothWorkshop.setCelConfig === "function") {
+        this.clothWorkshop.setCelConfig(this.celConfig);
+      }
       this.clothWorkshop.setState(this.clothState, { warmUp: true });
       this.subjectGroup.add(this.clothWorkshop.root);
     } else if (this.modelId === "external" && this.externalData) {
@@ -727,19 +1056,31 @@ export class Chi3DScene {
       this.subjectGroup.add(buildPrimitiveModel(this.modelId, initMats));
     }
 
-    // Add wireframe overlay clones for non-skinned meshes (built-in models & static OBJs)
+    // Add wireframe & cel-outline overlay clones for non-skinned meshes (built-in models & static OBJs)
     const baseMeshes = [];
     this._pickableMeshes = [];
     if (this.modelId !== "cloth") {
       this.subjectGroup.traverse((n) => {
-        if (n.isMesh && !n.isSkinnedMesh) {
-          baseMeshes.push(n);
+        if (!n.isMesh) return;
+        if (n.userData && n.userData.isWireOverlay) {
+          this.wireOverlays.push(n);
+          return;
+        }
+        if (n.userData && n.userData.isCelOutline) {
+          this.celOutlines.push(n);
+          return;
+        }
+        if (!n.isSkinnedMesh) {
+          if (!n.userData || !n.userData._hasOverlays) {
+            baseMeshes.push(n);
+          }
           if (n.userData && n.userData.jointId) {
             this._pickableMeshes.push(n);
           }
         }
       });
       for (const m of baseMeshes) {
+        m.userData._hasOverlays = true;
         const overlay = new THREE.Mesh(m.geometry, this.materials.wire.line);
         overlay.position.copy(m.position);
         overlay.rotation.copy(m.rotation);
@@ -749,9 +1090,20 @@ export class Chi3DScene {
         overlay.visible = false;
         m.parent.add(overlay);
         this.wireOverlays.push(overlay);
+
+        const outline = new THREE.Mesh(m.geometry, this.materials.celOutline);
+        outline.position.copy(m.position);
+        outline.rotation.copy(m.rotation);
+        outline.scale.copy(m.scale);
+        outline.userData.isCelOutline = true;
+        outline.userData.jointId = m.userData.jointId || null;
+        outline.visible = false;
+        m.parent.add(outline);
+        this.celOutlines.push(outline);
       }
     }
 
+    this._syncCelUniforms();
     this._applyMaterials();
     if (this.guides) {
       this.guides.indexSubject(this.subjectGroup, this.modelId);
@@ -759,15 +1111,42 @@ export class Chi3DScene {
     this.requestRender();
   }
 
+  _getExternalCelMaterial(node) {
+    if (node.userData.celMaterial) return node.userData.celMaterial;
+    const orig = Array.isArray(node.userData.origMaterial)
+      ? node.userData.origMaterial[0]
+      : node.userData.origMaterial;
+    const map = orig && orig.map ? orig.map : null;
+    const colorHex = orig && orig.color && typeof orig.color.getHex === "function"
+      ? orig.color.getHex()
+      : 0xf5f0e9;
+    const mat = this._createCelMaterial(map ? 0xffffff : colorHex, {
+      map,
+      grazingInk: !!node.isSkinnedMesh,
+      side: orig && orig.side !== undefined ? orig.side : THREE.FrontSide
+    });
+    node.userData.celMaterial = mat;
+    this._syncCelUniforms();
+    return mat;
+  }
+
   _applyMaterials(hideSelection = false) {
     const style = this.renderStyle;
     const sel = hideSelection ? null : this.selectedJointId;
+    const showCelOutline = style === "cel" && this.celConfig.outline > 0.01;
 
-    this.renderer.toneMapping = style === "toon" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    this.materials.guideLine.opacity = style === "wireframe" ? 0.85 : 0.48;
-    this.materials.guideLine.color.setHex(style === "wireframe" ? 0x9ec7eb : 0x5c7288);
+    this.renderer.toneMapping = (style === "toon" || style === "cel")
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
+    this.materials.guideLine.opacity = style === "wireframe" ? 0.85 : (style === "cel" ? 0.62 : 0.48);
+    this.materials.guideLine.color.setHex(
+      style === "wireframe" ? 0x9ec7eb : (style === "cel" ? 0x263142 : 0x5c7288)
+    );
 
     if (this.modelId === "cloth" && this.clothWorkshop) {
+      if (typeof this.clothWorkshop.setCelConfig === "function") {
+        this.clothWorkshop.setCelConfig(this.celConfig);
+      }
       this.clothWorkshop.setRenderStyle(style);
       this.clothWorkshop.setCaptureMode(hideSelection);
       this.requestRender();
@@ -782,6 +1161,10 @@ export class Chi3DScene {
         node.material = isSelected ? this.materials.wire.selected : this.materials.wire.line;
         return;
       }
+      if (node.userData.isCelOutline) {
+        node.visible = showCelOutline;
+        return;
+      }
 
       if (style === "original" && node.userData.origMaterial) {
         node.material = node.userData.origMaterial;
@@ -789,6 +1172,14 @@ export class Chi3DScene {
       }
       if (style === "wireframe") {
         node.material = node.isSkinnedMesh ? this.materials.wire.skinned : this.materials.wire.occluder;
+      } else if (style === "cel") {
+        if (this.modelId === "external" && node.userData.origMaterial) {
+          node.material = this._getExternalCelMaterial(node);
+        } else if (isSelected) {
+          node.material = this.materials.cel.selected;
+        } else {
+          node.material = this.materials.cel[node.userData.partRole] || this.materials.cel.body;
+        }
       } else if (style === "toon") {
         if (isSelected) node.material = this.materials.toon.selected;
         else node.material = this.materials.toon[node.userData.partRole] || this.materials.toon.body;
@@ -903,6 +1294,9 @@ export class Chi3DScene {
     } else {
       this.camera.zoom = 1;
       this.camera.clearViewOffset();
+    }
+    if (this.materials && this.materials.celOutline) {
+      this.materials.celOutline.uniforms.uAspect.value = this.camera.aspect;
     }
   }
 
@@ -1061,6 +1455,7 @@ export class Chi3DScene {
     this.rimLight.intensity = ls.rimInt;
 
     this.hemiLight.intensity = ls.ambInt;
+    this._syncCelUniforms();
     if (this.clothWorkshop) {
       this.clothWorkshop.setLightState(ls);
     }
@@ -1536,13 +1931,29 @@ export class Chi3DScene {
   }
 
   setRenderStyle(style) {
-    const allowed = ["clay", "toon", "wireframe", "original"];
+    const allowed = ["clay", "toon", "cel", "wireframe", "original"];
     if (!allowed.includes(style)) style = "clay";
     if (style === "original" && !(this.modelId === "external" && this.externalData)) {
       style = "clay";
     }
     this.renderStyle = style;
     this._applyMaterials();
+  }
+
+  setCelConfig(partial) {
+    this.celConfig = normalizeCelConfig({ ...this.celConfig, ...(partial || {}) });
+    this._syncCelUniforms();
+    if (this.renderStyle === "cel") {
+      const showOutline = this.celConfig.outline > 0.01;
+      for (const o of this.celOutlines) {
+        o.visible = showOutline;
+      }
+    }
+    if (this.clothWorkshop && typeof this.clothWorkshop.setCelConfig === "function") {
+      this.clothWorkshop.setCelConfig(this.celConfig);
+    }
+    this.requestRender();
+    return { ...this.celConfig };
   }
 
   setToonOutline(enabled) {
@@ -1868,6 +2279,9 @@ export class Chi3DScene {
       this.camera.clearViewOffset();
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
+      if (this.materials && this.materials.celOutline) {
+        this.materials.celOutline.uniforms.uAspect.value = this.camera.aspect;
+      }
       this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
 

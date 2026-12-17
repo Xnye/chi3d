@@ -1105,7 +1105,13 @@ body.drawer-collapsed .hud-collapse-btn svg {
 }
 
 /* Reference Mode & Collapsed Drawer Overrides */
-body.ref-mode .inspector,
+body.ref-mode .inspector {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  content-visibility: hidden !important;
+}
+
 body.ref-mode .dock,
 body.ref-mode #cameraAngles,
 body.ref-mode .hud-collapse-btn,
@@ -1792,7 +1798,8 @@ body.theme-light .ratio-readout {
 }
 
 .sub-pane,
-.cloth-sub-pane {
+.cloth-sub-pane,
+.render-sub-pane {
   display: none;
   flex: 1 1 auto;
   min-height: 0;
@@ -1801,7 +1808,8 @@ body.theme-light .ratio-readout {
 }
 
 .sub-pane.active,
-.cloth-sub-pane.active {
+.cloth-sub-pane.active,
+.render-sub-pane.active {
   display: flex;
 }
 
@@ -2384,11 +2392,106 @@ body.theme-light .joint-ext-jump .jump-arrow {
 }
 
 /* ============================================================
-   8. PANE 3: LIGHTING & LENS
+   8. PANE 3: RENDERING (SHADING & CEL / LIGHTING / LENS)
    ============================================================ */
 
 #pane-light {
-  gap: 5px;
+  overflow: hidden;
+  gap: 4px;
+}
+
+.render-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.render-sub-pane {
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.cel-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.render-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  flex: 0 0 auto;
+}
+
+.render-mode-card {
+  flex: 1 1 auto;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-line);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.render-mode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.render-mode-title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--c-text);
+}
+
+.render-mode-desc {
+  font-size: var(--fs-xs);
+  color: var(--c-sub);
+  line-height: 1.38;
+}
+
+.cel-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+body.theme-light .cel-dot {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.seg-btn.active .cel-dot {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.lens-presets-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+#focalPresetSeg .seg-btn {
+  padding: 0 3px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.lens-hint-row {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
 }
 
 .light-top-grid {
@@ -2499,7 +2602,7 @@ body.theme-light .focal-readout {
 .light-sliders-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 10px;
+  gap: 6px 12px;
   flex: 0 0 auto;
 }
 
@@ -2934,7 +3037,11 @@ body.window-resizing .ext-modal-overlay,
 body.window-resizing .ext-modal-card,
 body.window-resizing .pose-morph-tray,
 body.window-resizing .seg-glider,
-body.window-resizing .toast {
+body.window-resizing .toast,
+body.host-collapsed .inspector,
+body.host-collapsed .hud-bottom,
+body.host-collapsed .hud-joint-bar,
+body.host-collapsed .seg-glider {
   transition: none !important;
 }
 
@@ -2946,12 +3053,18 @@ body.window-resizing .hud-help-card,
 body.window-resizing .ext-modal-overlay,
 body.window-resizing .ext-modal-card,
 body.window-resizing .hud-joint-bar,
-body.window-resizing .toast {
+body.window-resizing .toast,
+body.host-collapsed .seg--hud,
+body.host-collapsed .hud-group,
+body.host-collapsed .hud-popover,
+body.host-collapsed .hud-joint-bar,
+body.host-collapsed .toast {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-body.window-resizing #viewportCanvas {
+body.window-resizing #viewportCanvas,
+body.host-collapsed #viewportCanvas {
   position: absolute;
   left: 50%;
   top: 50%;

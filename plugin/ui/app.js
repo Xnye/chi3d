@@ -17,9 +17,13 @@ import {
   FOCAL_MIN_MM,
   FOCAL_MAX_MM,
   FOCAL_DEFAULT_MM,
+  FOCAL_PRESETS,
   focalToFovDeg,
   resolveFocalHint,
   LIGHT_PRESETS,
+  CEL_PRESETS,
+  DEFAULT_CEL_CONFIG,
+  normalizeCelConfig,
   CLOTH_PRESETS,
   CLOTH_INNER_OPTIONS,
   CLOTH_FLOOR_MODES,
@@ -244,6 +248,7 @@ const state = {
   drawerCollapsed: false,
   poseSub: "presets",       // "presets" | "extremities" | "joints" | "saved"
   clothSub: "presets",      // "presets" | "obstacles" | "wind"
+  renderSub: "style",       // "style" | "light" | "lens"
   poseCat: "all",           // "all" | "daily" | "action" | "floor" | "illust" | "music"
   poseScope: "full",        // "full" | "upper" | "lower"
   ikMode: false,
@@ -259,6 +264,7 @@ const state = {
   surfaceStyle: "smooth",
   renderStyle: "clay",
   toonOutline: true,
+  cel: normalizeCelConfig(null),
   showGrid: true,
   showCom: false,
   showGroundContact: false,
@@ -390,8 +396,14 @@ scene.setSelectedJoint(null);
 // Responsive viewport resize + GPU-composited bottom inspector inset sync
 let viewportSyncRaf = 0;
 let isWindowResizing = false;
+let isHostCollapsed = false;
+let isPageHidden = typeof document !== "undefined" && document.hidden === true;
 let resizeCooldownUntil = 0;
 let lastSelfBounds = null;
+
+function syncSceneResizeSuspension() {
+  scene.setResizeSuspended(isWindowResizing || isHostCollapsed || isPageHidden);
+}
 
 function markSelfBounds(width, height, cooldownMs = 260) {
   const now = performance.now();
@@ -418,20 +430,20 @@ function getInspectorInsetPx(useCache = false) {
 
 function applyViewportSizeNow(immediateRender = false) {
   viewportSyncRaf = 0;
-  if (isWindowResizing) return;
+  if (isWindowResizing || isHostCollapsed || isPageHidden) return;
   // Pure DOM reads first (zero forced reflow after canvas buffer resize)
   const rect = viewportWrap.getBoundingClientRect();
+  // Guard against transient tiny bounds while host collapses/expands the floating panel
+  if (rect.width < 80 || rect.height < 80) return;
   const insetPx = getInspectorInsetPx(false);
-  if (rect.width > 0 && rect.height > 0) {
-    scene.resize(rect.width, rect.height, {
-      bottomInset: insetPx,
-      immediate: immediateRender
-    });
-  }
+  scene.resize(rect.width, rect.height, {
+    bottomInset: insetPx,
+    immediate: immediateRender
+  });
 }
 
 function syncViewportSize(immediate = false) {
-  if (isWindowResizing) return;
+  if (isWindowResizing || isHostCollapsed || isPageHidden) return;
   if (immediate) {
     if (viewportSyncRaf) {
       cancelAnimationFrame(viewportSyncRaf);
@@ -465,6 +477,7 @@ function buildSnapshot() {
     drawerCollapsed: state.drawerCollapsed,
     poseSub: state.poseSub,
     clothSub: state.clothSub,
+    renderSub: state.renderSub,
     poseCat: state.poseCat,
     poseScope: state.poseScope,
     ikMode: state.ikMode || undefined,
@@ -478,6 +491,7 @@ function buildSnapshot() {
     surfaceStyle: state.surfaceStyle,
     renderStyle: persistSavedExt ? state.renderStyle : (state.renderStyle === "original" ? "clay" : state.renderStyle),
     toonOutline: state.toonOutline,
+    cel: { ...state.cel },
     showGrid: state.showGrid,
     showCom: state.showCom,
     showGroundContact: state.showGroundContact,
@@ -539,10 +553,13 @@ async function restoreFromStore() {
       state.surfaceStyle = saved.surfaceStyle;
       if (!isStyleAllowedForRatio(state.surfaceStyle, state.headRatio)) state.surfaceStyle = "smooth";
     }
-    if (saved.renderStyle === "clay" || saved.renderStyle === "toon" || saved.renderStyle === "wireframe") {
+    if (saved.renderStyle === "clay" || saved.renderStyle === "toon" || saved.renderStyle === "cel" || saved.renderStyle === "wireframe") {
       state.renderStyle = saved.renderStyle;
     }
     if (typeof saved.toonOutline === "boolean") state.toonOutline = saved.toonOutline;
+    if (saved.cel && typeof saved.cel === "object") {
+      state.cel = normalizeCelConfig(saved.cel);
+    }
     if (typeof saved.showGrid === "boolean") state.showGrid = saved.showGrid;
     if (typeof saved.showCom === "boolean") state.showCom = saved.showCom;
     if (typeof saved.showGroundContact === "boolean") state.showGroundContact = saved.showGroundContact;
@@ -555,6 +572,9 @@ async function restoreFromStore() {
       state.clothSub = saved.clothSub;
     } else if (saved.cloth && ["presets", "obstacles", "wind"].includes(saved.cloth.subTab)) {
       state.clothSub = saved.cloth.subTab;
+    }
+    if (saved.renderSub && ["style", "light", "lens"].includes(saved.renderSub)) {
+      state.renderSub = saved.renderSub;
     }
     if (saved.poseCat && POSE_CATEGORIES.some((c) => c.id === saved.poseCat)) {
       state.poseCat = saved.poseCat;
@@ -617,6 +637,7 @@ async function restoreFromStore() {
     scene.setExtremities(state.extremities);
     scene.setSelectedJoint(null);
     scene.setIkMode(state.ikMode);
+    scene.setCelConfig(state.cel);
     scene.setRenderStyle(state.renderStyle);
     scene.setToonOutline(state.toonOutline);
     scene.setShowGrid(state.showGrid);
@@ -635,6 +656,7 @@ async function restoreFromStore() {
   applyDrawerState(false, false);
   setActiveTab(state.activeTab, false, false);
   setPoseSub(state.poseSub, false);
+  setRenderSub(state.renderSub, false);
   syncAllUI();
 
   if (pendingRestoreExt) {
@@ -655,7 +677,7 @@ async function restoreSavedExternalOnBoot({ item, renderStyle, camera }) {
     if (userPickedModelSinceBoot) return;
     state.modelId = "external";
     state.selectedJointId = null;
-    if (renderStyle === "clay" || renderStyle === "toon" || renderStyle === "wireframe" || (renderStyle === "original" && info.hasTextures)) {
+    if (renderStyle === "clay" || renderStyle === "toon" || renderStyle === "cel" || renderStyle === "wireframe" || (renderStyle === "original" && info.hasTextures)) {
       state.renderStyle = renderStyle;
     } else {
       state.renderStyle = info.hasTextures ? "original" : "clay";
@@ -683,7 +705,9 @@ function pushHostStatus() {
 
 let modeSwitchSeq = 0;
 let modeSwitchFrozen = false;
+let modeSwitchUnfreezeRaf = 0;
 let modeSwitchSettleTimer = 0;
+let modeSwitchStatusTimer = 0;
 let drawerAnimTimer = 0;
 
 function boostDrawerSlideElements() {
@@ -704,12 +728,20 @@ async function applyUiMode(mode, notifyHost = true) {
   const isRef = state.uiMode === "reference";
   const seq = ++modeSwitchSeq;
 
+  if (modeSwitchUnfreezeRaf) {
+    cancelAnimationFrame(modeSwitchUnfreezeRaf);
+    modeSwitchUnfreezeRaf = 0;
+  }
+  clearTimeout(modeSwitchSettleTimer);
+  modeSwitchSettleTimer = 0;
+  clearTimeout(modeSwitchStatusTimer);
+  modeSwitchStatusTimer = 0;
+
   // Read target inset & viewport geometry BEFORE mutating body classes (zero forced reflow)
   const targetInset = getInspectorInsetPx(true);
   const shouldFreeze = !!notifyHost && (!isWindowResizing || modeSwitchFrozen);
   if (shouldFreeze && !isWindowResizing) {
     const vpRect = viewportWrap.getBoundingClientRect();
-    clearTimeout(modeSwitchSettleTimer);
     if (viewportSyncRaf) {
       cancelAnimationFrame(viewportSyncRaf);
       viewportSyncRaf = 0;
@@ -720,20 +752,28 @@ async function applyUiMode(mode, notifyHost = true) {
     }
     isWindowResizing = true;
     modeSwitchFrozen = true;
-    scene.setResizeSuspended(true);
+    syncSceneResizeSuspension();
     document.body.classList.add("window-resizing");
   }
 
-  document.body.classList.toggle("ref-mode", isRef);
-  if (isRef) {
-    setOverlaysMenuOpen(false);
-  }
+  const applyModeDomAndScene = () => {
+    document.body.classList.toggle("ref-mode", isRef);
+    if (isRef) {
+      setOverlaysMenuOpen(false);
+    }
+    scene.setSelectedJoint(isRef ? null : state.selectedJointId);
+    scene.setHideIkHandles(isRef);
+    scene.setBottomInset(targetInset, false);
+    renderJointHudBar();
+    updateHudButtons();
+  };
 
-  scene.setSelectedJoint(isRef ? null : state.selectedJointId);
-  scene.setHideIkHandles(isRef);
-  scene.setBottomInset(targetInset, false);
-  renderJointHudBar();
-  updateHudButtons();
+  // When shrinking into reference mode (or non-host restore / unfrozen), apply immediately.
+  // When expanding into workshop mode while frozen, keep ref-mode active during panel.setBounds
+  // so .inspector/.dock only lay out ONCE at the final larger window size.
+  if (isRef || !notifyHost || !modeSwitchFrozen) {
+    applyModeDomAndScene();
+  }
 
   if (notifyHost) {
     const target = isRef ? state.refBounds : state.workshopBounds;
@@ -748,23 +788,39 @@ async function applyUiMode(mode, notifyHost = true) {
       });
     } finally {
       if (modeSwitchFrozen && seq === modeSwitchSeq) {
-        modeSwitchFrozen = false;
-        isWindowResizing = false;
-        resizeCooldownUntil = performance.now() + 280;
-        document.body.classList.remove("window-resizing");
-        viewportWrap.style.removeProperty("--resize-cw");
-        viewportWrap.style.removeProperty("--resize-ch");
-        scene.setResizeSuspended(false);
-        syncViewportSize(true);
-        requestAnimationFrame(() => syncViewportSize(true));
-        clearTimeout(modeSwitchSettleTimer);
-        modeSwitchSettleTimer = setTimeout(() => syncViewportSize(true), 96);
-        window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+        // Wait 1 rAF for Android WebView to commit the new native panel bounds
+        // so WebGL reallocates and renders ONCE instead of twice.
+        modeSwitchUnfreezeRaf = requestAnimationFrame(() => {
+          modeSwitchUnfreezeRaf = 0;
+          if (!modeSwitchFrozen || seq !== modeSwitchSeq) return;
+          if (!isRef) {
+            applyModeDomAndScene();
+          }
+          modeSwitchFrozen = false;
+          isWindowResizing = false;
+          resizeCooldownUntil = performance.now() + 280;
+          document.body.classList.remove("window-resizing");
+          viewportWrap.style.removeProperty("--resize-cw");
+          viewportWrap.style.removeProperty("--resize-ch");
+          syncSceneResizeSuspension();
+          syncViewportSize(true);
+          requestAnimationFrame(() => {
+            if (seq !== modeSwitchSeq) return;
+            window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+          });
+          modeSwitchSettleTimer = setTimeout(() => {
+            modeSwitchSettleTimer = 0;
+            syncViewportSize(false);
+          }, 110);
+        });
       }
     }
     if (seq !== modeSwitchSeq) return;
-    pushHostStatus();
-    scheduleSaveState(240);
+    modeSwitchStatusTimer = setTimeout(() => {
+      modeSwitchStatusTimer = 0;
+      if (seq === modeSwitchSeq) pushHostStatus();
+    }, 120);
+    scheduleSaveState(280);
     return;
   }
   requestAnimationFrame(() => syncViewportSize());
@@ -808,10 +864,27 @@ function setActiveTab(tabId, allowCollapseToggle = true, save = true) {
     p.classList.toggle("active", p.id === "pane-" + tabId);
   });
   if (tabId === "light") {
-    scheduleLightSphereRender();
+    if (state.renderSub === "light") scheduleLightSphereRender();
+    syncRenderResetButton();
   } else if (tabId === "stamp") {
     refreshDocStatus();
   }
+  if (save) scheduleSaveState();
+}
+
+function setRenderSub(subId, save = true) {
+  const next = ["style", "light", "lens"].includes(subId) ? subId : "style";
+  state.renderSub = next;
+  document.querySelectorAll("#renderSubSeg .tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.renderSub === next);
+  });
+  document.querySelectorAll("#renderBody .render-sub-pane").forEach((p) => {
+    p.classList.toggle("active", p.id === "renderSub-" + next);
+  });
+  if (next === "light") {
+    scheduleLightSphereRender();
+  }
+  syncRenderResetButton();
   if (save) scheduleSaveState();
 }
 
@@ -1090,7 +1163,9 @@ function updateHudButtons() {
   const showOrig = state.modelId === "external" && extInfo && extInfo.hasTextures;
   const origBtn = document.getElementById("btnOriginalMat");
   if (origBtn) origBtn.style.display = showOrig ? "" : "none";
-  document.querySelectorAll("#styleSeg .seg-btn").forEach((b) => {
+  const renderOrigBtn = document.getElementById("btnRenderOriginalMat");
+  if (renderOrigBtn) renderOrigBtn.style.display = showOrig ? "" : "none";
+  document.querySelectorAll("#styleSeg .seg-btn, #renderModeSeg .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.style === state.renderStyle);
   });
 
@@ -1101,10 +1176,8 @@ function updateHudButtons() {
     btnOutline.setAttribute("aria-pressed", state.toonOutline ? "true" : "false");
   }
 
-  const btnResetLight = document.getElementById("btnResetLight");
-  if (btnResetLight) {
-    btnResetLight.disabled = state.lightPresetId === LIGHT_PRESETS[0].id;
-  }
+  syncRenderStylePane();
+  syncRenderResetButton();
 
   if (hudHelpOpen) renderHudHelpOverlay();
 }
@@ -2162,9 +2235,153 @@ function syncLightPresetActive() {
   document.querySelectorAll("#lightPresetGrid .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.lp === state.lightPresetId);
   });
-  const btnResetLight = document.getElementById("btnResetLight");
-  if (btnResetLight) {
-    btnResetLight.disabled = state.lightPresetId === LIGHT_PRESETS[0].id;
+  syncRenderResetButton();
+}
+
+const RENDER_STYLE_META = {
+  clay: {
+    title: "石膏素模",
+    desc: "柔和物理明暗过渡，适合观察体块转折与三大面光影"
+  },
+  toon: {
+    title: "动漫二分",
+    desc: "简洁三阶阶梯明暗，快速把握素描亮灰暗大关系"
+  },
+  wireframe: {
+    title: "透视线框",
+    desc: "半透明遮挡与结构网格，辅助理解透视与轮廓穿插"
+  },
+  original: {
+    title: "外部原材质",
+    desc: "保留外部模型原始贴图与材质效果（切换三渲二可保留贴图转赛璐璐）"
+  }
+};
+
+function isCelDefault() {
+  const c = state.cel;
+  const d = DEFAULT_CEL_CONFIG;
+  return (
+    c.preset === d.preset &&
+    Math.abs(c.outline - d.outline) < 0.01 &&
+    Math.abs(c.shadowShift - d.shadowShift) < 0.005 &&
+    Math.abs(c.rim - d.rim) < 0.01 &&
+    Math.abs(c.deepShadow - d.deepShadow) < 0.01
+  );
+}
+
+function syncRenderResetButton() {
+  const btn = document.getElementById("btnResetRenderSub");
+  if (!btn) return;
+  if (state.renderSub === "light") {
+    btn.disabled = state.lightPresetId === LIGHT_PRESETS[0].id;
+    btn.title = "恢复伦勃朗默认布光";
+  } else if (state.renderSub === "lens") {
+    btn.disabled = Math.round(scene.focalMm) === FOCAL_DEFAULT_MM;
+    btn.title = "恢复 50mm 标准镜头";
+  } else {
+    btn.disabled = state.renderStyle !== "cel" || isCelDefault();
+    btn.title = "恢复三渲二默认参数";
+  }
+}
+
+function syncRenderStylePane() {
+  const isCel = state.renderStyle === "cel";
+  const celPanel = document.getElementById("celConfigPanel");
+  const modeCard = document.getElementById("renderModeCard");
+  if (celPanel) celPanel.style.display = isCel ? "flex" : "none";
+  if (modeCard) modeCard.style.display = isCel ? "none" : "flex";
+  if (!isCel) {
+    const meta = RENDER_STYLE_META[state.renderStyle] || RENDER_STYLE_META.clay;
+    const titleEl = document.getElementById("renderModeTitle");
+    const descEl = document.getElementById("renderModeDesc");
+    if (titleEl) titleEl.textContent = meta.title;
+    if (descEl) descEl.textContent = meta.desc;
+  } else {
+    syncCelControls();
+  }
+}
+
+function applyRenderStyle(style, save = true) {
+  state.renderStyle = style;
+  scene.setRenderStyle(state.renderStyle);
+  updateHudButtons();
+  if (save) scheduleSaveState();
+}
+
+function renderCelPresets() {
+  const wrap = document.getElementById("celPresetSeg");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const p of CEL_PRESETS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn" + (state.cel.preset === p.id ? " active" : "");
+    btn.dataset.celPreset = p.id;
+    btn.title = p.name;
+
+    const dot = document.createElement("span");
+    dot.className = "cel-dot";
+    dot.style.background = p.dot;
+
+    const tx = document.createElement("span");
+    tx.textContent = p.short;
+
+    btn.appendChild(dot);
+    btn.appendChild(tx);
+    btn.addEventListener("click", () => {
+      state.cel = scene.setCelConfig({ preset: p.id });
+      syncCelControls();
+      syncRenderResetButton();
+      scheduleSaveState();
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function syncCelControls() {
+  const c = state.cel;
+  document.querySelectorAll("#celPresetSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.celPreset === c.preset);
+  });
+  const slOutline = document.getElementById("slCelOutline");
+  const valOutline = document.getElementById("valCelOutline");
+  if (slOutline) slOutline.value = String(c.outline);
+  if (valOutline) valOutline.textContent = c.outline <= 0.01 ? "关闭" : c.outline.toFixed(1) + "×";
+
+  const shiftPct = Math.round(c.shadowShift * 100);
+  const slShift = document.getElementById("slCelShift");
+  const valShift = document.getElementById("valCelShift");
+  if (slShift) slShift.value = String(shiftPct);
+  if (valShift) valShift.textContent = (shiftPct > 0 ? "+" : "") + shiftPct + "%";
+
+  const rimPct = Math.round(c.rim * 100);
+  const slRim = document.getElementById("slCelRim");
+  const valRim = document.getElementById("valCelRim");
+  if (slRim) slRim.value = String(rimPct);
+  if (valRim) valRim.textContent = rimPct + "%";
+
+  const deepPct = Math.round(c.deepShadow * 100);
+  const slDeep = document.getElementById("slCelDeep");
+  const valDeep = document.getElementById("valCelDeep");
+  if (slDeep) slDeep.value = String(deepPct);
+  if (valDeep) valDeep.textContent = deepPct === 0 ? "二分" : deepPct + "%";
+}
+
+function renderFocalPresets() {
+  const wrap = document.getElementById("focalPresetSeg");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const p of FOCAL_PRESETS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.focal = String(p.mm);
+    btn.textContent = String(p.mm);
+    btn.title = `${p.label} · ${p.hint}`;
+    btn.addEventListener("click", () => {
+      animateFocalTo(p.mm, 240);
+    });
+    wrap.appendChild(btn);
   }
 }
 
@@ -2265,6 +2482,33 @@ function syncFocalControl(sliderOverride) {
     );
     if (slFocal.value !== nextVal) slFocal.value = nextVal;
   }
+
+  let matchedFocal = null;
+  for (const p of FOCAL_PRESETS) {
+    if (Math.abs(p.mm - mm) <= 1) {
+      matchedFocal = p.mm;
+      break;
+    }
+  }
+  document.querySelectorAll("#focalPresetSeg .seg-btn").forEach((b) => {
+    b.classList.toggle("active", matchedFocal !== null && Number(b.dataset.focal) === matchedFocal);
+  });
+
+  const lensHint = document.getElementById("lensHintText");
+  if (lensHint) {
+    if (mm <= 24) {
+      lensHint.textContent = `${mm}mm 强透视张力，适合动态仰俯角、漫画冲击构图`;
+    } else if (mm <= 40) {
+      lensHint.textContent = `${mm}mm 自然广角，兼顾空间纵深与全身动态`;
+    } else if (mm <= 65) {
+      lensHint.textContent = `${mm}mm 接近人眼自然透视，适合日常立绘与比例参考`;
+    } else if (mm <= 120) {
+      lensHint.textContent = `${mm}mm 肖像压缩感，减少面部畸变，适合半身与头模`;
+    } else {
+      lensHint.textContent = `${mm}mm 长焦平视压缩，接近三视图与正交结构参考`;
+    }
+  }
+  syncRenderResetButton();
 }
 
 function animateFocalTo(targetMm, duration = 260) {
@@ -3116,9 +3360,14 @@ function syncAllUI() {
   renderJointSliders();
   renderCustomPoses();
   renderLightPresets();
+  renderCelPresets();
+  syncCelControls();
+  renderFocalPresets();
   syncFocalControl();
   syncLightSliders();
   renderLightSphere();
+  syncRenderStylePane();
+  syncRenderResetButton();
   renderModelGrid();
   renderMannequinConfig();
   renderClothConfig();
@@ -3128,15 +3377,53 @@ function syncAllUI() {
 
 // ---- Wire Global & Static Listeners ----
 
-// Render style switcher (Top-Left HUD)
-document.querySelectorAll("#styleSeg .seg-btn").forEach((btn) => {
+// Render style switcher (Top-Left HUD + Rendering pane)
+document.querySelectorAll("#styleSeg .seg-btn, #renderModeSeg .seg-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    state.renderStyle = btn.dataset.style;
-    scene.setRenderStyle(state.renderStyle);
-    updateHudButtons();
-    scheduleSaveState();
+    applyRenderStyle(btn.dataset.style, true);
   });
 });
+
+// Rendering sub-tabs (着色 / 布光 / 镜头)
+document.querySelectorAll("#renderSubSeg .tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setRenderSub(btn.dataset.renderSub, true);
+  });
+});
+
+const btnQuickEnableCelEl = document.getElementById("btnQuickEnableCel");
+if (btnQuickEnableCelEl) {
+  btnQuickEnableCelEl.addEventListener("click", () => {
+    applyRenderStyle("cel", true);
+  });
+}
+
+// Cel-shading (三渲二) sliders + click-to-reset readouts
+(function bindCelSliders() {
+  const bind = (slId, valId, key, toCfg, defVal) => {
+    const sl = document.getElementById(slId);
+    const valEl = document.getElementById(valId);
+    if (!sl) return;
+    sl.addEventListener("input", () => {
+      state.cel = scene.setCelConfig({ [key]: toCfg(Number(sl.value)) });
+      syncCelControls();
+      syncRenderResetButton();
+    });
+    sl.addEventListener("change", () => scheduleSaveState());
+    const resetFn = () => {
+      state.cel = scene.setCelConfig({ [key]: defVal });
+      syncCelControls();
+      syncRenderResetButton();
+      scheduleSaveState();
+    };
+    sl.addEventListener("dblclick", resetFn);
+    if (valEl) valEl.addEventListener("click", resetFn);
+  };
+  bind("slCelOutline", "valCelOutline", "outline", (v) => v, DEFAULT_CEL_CONFIG.outline);
+  bind("slCelShift", "valCelShift", "shadowShift", (v) => v / 100, DEFAULT_CEL_CONFIG.shadowShift);
+  bind("slCelRim", "valCelRim", "rim", (v) => v / 100, DEFAULT_CEL_CONFIG.rim);
+  bind("slCelDeep", "valCelDeep", "deepShadow", (v) => v / 100, DEFAULT_CEL_CONFIG.deepShadow);
+})();
 
 function toggleToonOutline() {
   state.toonOutline = !state.toonOutline;
@@ -3148,26 +3435,37 @@ function toggleToonOutline() {
 const btnToonOutlineEl = document.getElementById("btnToonOutline");
 if (btnToonOutlineEl) btnToonOutlineEl.addEventListener("click", toggleToonOutline);
 
-const btnResetLightEl = document.getElementById("btnResetLight");
-if (btnResetLightEl) {
-  btnResetLightEl.addEventListener("click", () => {
-    const def = LIGHT_PRESETS[0];
-    state.lightPresetId = def.id;
-    state.lighting = {
-      keyAz: def.keyAz,
-      keyEl: def.keyEl,
-      keyInt: def.keyInt,
-      rimAz: def.rimAz,
-      rimInt: def.rimInt,
-      ambInt: def.ambInt
-    };
-    scene.setLighting(state.lighting);
-    syncLightPresetActive();
-    syncLightSliders();
-    renderLightSphere();
-    updateHudButtons();
-    scheduleSaveState();
-    showToast("已恢复伦勃朗默认布光", 1000);
+const btnResetRenderSubEl = document.getElementById("btnResetRenderSub");
+if (btnResetRenderSubEl) {
+  btnResetRenderSubEl.addEventListener("click", () => {
+    if (state.renderSub === "light") {
+      const def = LIGHT_PRESETS[0];
+      state.lightPresetId = def.id;
+      state.lighting = {
+        keyAz: def.keyAz,
+        keyEl: def.keyEl,
+        keyInt: def.keyInt,
+        rimAz: def.rimAz,
+        rimInt: def.rimInt,
+        ambInt: def.ambInt
+      };
+      scene.setLighting(state.lighting);
+      syncLightPresetActive();
+      syncLightSliders();
+      renderLightSphere();
+      updateHudButtons();
+      scheduleSaveState();
+      showToast("已恢复伦勃朗默认布光", 1000);
+    } else if (state.renderSub === "lens") {
+      animateFocalTo(FOCAL_DEFAULT_MM, 260);
+      showToast("已恢复 50mm 标准镜头", 1000);
+    } else if (state.renderStyle === "cel") {
+      state.cel = scene.setCelConfig({ ...DEFAULT_CEL_CONFIG });
+      syncCelControls();
+      syncRenderResetButton();
+      scheduleSaveState();
+      showToast("已恢复三渲二默认参数", 1000);
+    }
   });
 }
 
@@ -4535,15 +4833,17 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
   const sizeBadge = document.getElementById("resizeSizeBadge");
   if (!grip) return;
 
-  // VSync-aligned pacing: runs at locked 60fps on 60Hz/120Hz displays while
-  // preventing high-refresh-rate screens from flooding Android WebView layout.
-  const MIN_FRAME_MS = 12;
+  // Natural host-IPC backpressure (at most 1 panel.setBounds in flight at a time).
+  // Dispatch immediately on pointermove & IPC completion with only a tiny 4ms floor
+  // for sub-frame desktop/mock bridges so mobile dragging has zero extra rAF trailing lag.
+  const MIN_DISPATCH_MS = 4;
 
   let drag = null;
   let inFlight = false;
   let pendingMove = false;
   let pendingFinal = null;
   let resizeRaf = 0;
+  let unfreezeRaf = 0;
   let settleTimer = 0;
   let fallbackUnfreezeTimer = 0;
   let lastSentAt = 0;
@@ -4584,6 +4884,10 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
   function enterResizingVisualState() {
     clearTimeout(settleTimer);
     clearTimeout(fallbackUnfreezeTimer);
+    if (unfreezeRaf) {
+      cancelAnimationFrame(unfreezeRaf);
+      unfreezeRaf = 0;
+    }
     if (viewportSyncRaf) {
       cancelAnimationFrame(viewportSyncRaf);
       viewportSyncRaf = 0;
@@ -4594,7 +4898,7 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
       viewportWrap.style.setProperty("--resize-ch", `${Math.round(vpRect.height)}px`);
     }
     isWindowResizing = true;
-    scene.setResizeSuspended(true);
+    syncSceneResizeSuspension();
     document.body.classList.add("window-resizing");
     if (sizeBadge) sizeBadge.classList.add("show");
   }
@@ -4603,18 +4907,26 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     clearTimeout(fallbackUnfreezeTimer);
     fallbackUnfreezeTimer = 0;
     if (sizeBadge) sizeBadge.classList.remove("show");
-    if (!isWindowResizing) return;
-    isWindowResizing = false;
-    resizeCooldownUntil = performance.now() + 280;
-    document.body.classList.remove("window-resizing");
-    viewportWrap.style.removeProperty("--resize-cw");
-    viewportWrap.style.removeProperty("--resize-ch");
-    scene.setResizeSuspended(false);
-    syncViewportSize(true);
-    requestAnimationFrame(() => syncViewportSize(true));
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => syncViewportSize(true), 96);
-    window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+    if (!isWindowResizing || unfreezeRaf) return;
+    unfreezeRaf = requestAnimationFrame(() => {
+      unfreezeRaf = 0;
+      if (!isWindowResizing) return;
+      isWindowResizing = false;
+      resizeCooldownUntil = performance.now() + 280;
+      document.body.classList.remove("window-resizing");
+      viewportWrap.style.removeProperty("--resize-cw");
+      viewportWrap.style.removeProperty("--resize-ch");
+      syncSceneResizeSuspension();
+      syncViewportSize(true);
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new CustomEvent("chi3d-resize-end"));
+      });
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = 0;
+        syncViewportSize(false);
+      }, 110);
+    });
   }
 
   function scheduleResizeFrame() {
@@ -4646,15 +4958,12 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
       }
       if (drag && pendingMove) {
         pendingMove = false;
-        // Continue on the next animation frame so the browser can paint the
-        // completed resize before dispatching the next host bounds IPC.
-        scheduleResizeFrame();
+        dispatchResizeNow(performance.now());
       }
     });
   }
 
-  function flushResizeFrame(now) {
-    resizeRaf = 0;
+  function dispatchResizeNow(now) {
     if (!drag || !drag.moved) return;
 
     updateSizeBadge(drag.nextW, drag.nextH);
@@ -4670,7 +4979,7 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     }
 
     const ts = typeof now === "number" ? now : performance.now();
-    if (ts - lastSentAt < MIN_FRAME_MS) {
+    if (ts - lastSentAt < MIN_DISPATCH_MS) {
       scheduleResizeFrame();
       return;
     }
@@ -4681,6 +4990,11 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     drag.sentH = h;
     pendingMove = false;
     sendBoundsNow(w, h, false, null, ts);
+  }
+
+  function flushResizeFrame(now) {
+    resizeRaf = 0;
+    dispatchResizeNow(now);
   }
 
   grip.addEventListener("pointerdown", (e) => {
@@ -4747,7 +5061,13 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
     if (nextW === drag.nextW && nextH === drag.nextH) return;
     drag.nextW = nextW;
     drag.nextH = nextH;
-    scheduleResizeFrame();
+    if (!inFlight) {
+      cancelResizeRaf();
+      dispatchResizeNow(performance.now());
+    } else {
+      pendingMove = true;
+      updateSizeBadge(nextW, nextH);
+    }
   });
 
   const endResize = (e) => {
@@ -4809,6 +5129,64 @@ document.getElementById("btnPrimaryStamp").addEventListener("click", async () =>
 
 // ---- Host Events & Boot ----
 
+let hostExpandRaf = 0;
+let hostExpandSettleTimer = 0;
+
+function setHostCollapsedState(collapsed) {
+  const next = !!collapsed;
+  if (next === isHostCollapsed) return false;
+  isHostCollapsed = next;
+
+  if (hostExpandRaf) {
+    cancelAnimationFrame(hostExpandRaf);
+    hostExpandRaf = 0;
+  }
+  clearTimeout(hostExpandSettleTimer);
+  hostExpandSettleTimer = 0;
+
+  if (next) {
+    if (viewportSyncRaf) {
+      cancelAnimationFrame(viewportSyncRaf);
+      viewportSyncRaf = 0;
+    }
+    const vpRect = viewportWrap.getBoundingClientRect();
+    if (vpRect.width >= 80 && vpRect.height >= 80) {
+      viewportWrap.style.setProperty("--resize-cw", `${Math.round(vpRect.width)}px`);
+      viewportWrap.style.setProperty("--resize-ch", `${Math.round(vpRect.height)}px`);
+    }
+    document.body.classList.add("host-collapsed");
+    syncSceneResizeSuspension();
+    return true;
+  }
+
+  // Wait 1 rAF for host panel expand animation/layout before restoring backdrop-filter
+  // and checking whether WebGL buffer dimensions actually changed.
+  hostExpandRaf = requestAnimationFrame(() => {
+    hostExpandRaf = 0;
+    if (isHostCollapsed) return;
+    document.body.classList.remove("host-collapsed");
+    if (!isWindowResizing) {
+      viewportWrap.style.removeProperty("--resize-cw");
+      viewportWrap.style.removeProperty("--resize-ch");
+    }
+    syncSceneResizeSuspension();
+    syncViewportSize(false);
+    hostExpandSettleTimer = setTimeout(() => {
+      hostExpandSettleTimer = 0;
+      syncViewportSize(false);
+    }, 120);
+  });
+  return true;
+}
+
+document.addEventListener("visibilitychange", () => {
+  isPageHidden = document.hidden === true;
+  syncSceneResizeSuspension();
+  if (!isPageHidden && !isHostCollapsed && !isWindowResizing) {
+    syncViewportSize(false);
+  }
+});
+
 window.addEventListener("reverie-theme-change", () => {
   syncHostThemeClass();
   scheduleLightSphereRender();
@@ -4819,9 +5197,26 @@ if (window.reverie && typeof window.reverie.on === "function") {
   window.reverie.on("document.opened", () => refreshDocStatus());
   window.reverie.on("canvas.resized", () => refreshDocStatus());
   window.reverie.on("panel.boundsChanged", async (payload) => {
+    // Handle host panel collapse-to-bubble / expand without store.get IPC or WebGL thrashing
+    if (payload && typeof payload.collapsed === "boolean") {
+      if (payload.collapsed) {
+        setHostCollapsedState(true);
+        return;
+      }
+      if (isHostCollapsed) {
+        setHostCollapsedState(false);
+        const curBounds = state.uiMode === "reference" ? state.refBounds : state.workshopBounds;
+        const sameSize =
+          typeof payload.width !== "number" ||
+          typeof payload.height !== "number" ||
+          (Math.abs(payload.width - curBounds.width) <= 2 && Math.abs(payload.height - curBounds.height) <= 2);
+        if (sameSize) return;
+      }
+    }
+
     const now = performance.now();
     // Skip redundant store.get & viewport thrashing caused by our own drag/setBounds calls
-    if (isWindowResizing) return;
+    if (isWindowResizing || isHostCollapsed) return;
     if (now < resizeCooldownUntil) {
       if (payload && typeof payload.width === "number" && typeof payload.height === "number") {
         if (state.uiMode === "reference") {
@@ -4834,6 +5229,14 @@ if (window.reverie && typeof window.reverie.on === "function") {
       return;
     }
 
+    const curBounds = state.uiMode === "reference" ? state.refBounds : state.workshopBounds;
+    const matchesCurrent =
+      payload &&
+      typeof payload.width === "number" &&
+      typeof payload.height === "number" &&
+      Math.abs(payload.width - curBounds.width) <= 2 &&
+      Math.abs(payload.height - curBounds.height) <= 2;
+
     const matchesSelf =
       lastSelfBounds &&
       now - lastSelfBounds.at < 450 &&
@@ -4841,7 +5244,7 @@ if (window.reverie && typeof window.reverie.on === "function") {
       Math.abs(Number(payload.width) - lastSelfBounds.width) <= 2 &&
       Math.abs(Number(payload.height) - lastSelfBounds.height) <= 2;
 
-    if (!matchesSelf) {
+    if (!matchesSelf && !matchesCurrent) {
       const saved = await storeGetJson(STATE_KEY);
       if (saved && (saved.uiMode === "reference" || saved.uiMode === "workshop") && saved.uiMode !== state.uiMode) {
         applyUiMode(saved.uiMode, false);
