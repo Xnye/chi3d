@@ -1,10 +1,28 @@
-// chi3d (xnye.chi3d) v0.2.0 - QuickJS host entrypoint
-// Opens the sandboxed Three.js WebView studio panel and supports quick actions.
+// chi3d (xnye.chi3d) v1.0.0 - QuickJS host entrypoint
+// Opens the sandboxed Three.js WebView studio panel and supports quick + stylus hold-peek actions.
 
 var PANEL_ID = "studio";
 var STATE_KEY = "chi3d_state_v1";
 var WORKSHOP_BOUNDS = { width: 340, height: 480 };
 var REF_BOUNDS = { width: 220, height: 260 };
+var STORE_SAFE_UTF8_BYTES = 7800;
+
+var peekWasOpen = false;
+var peekWasCollapsed = false;
+
+function utf8ByteLen(str) {
+  var bytes = 0;
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
 
 function resolveModeBounds(saved, mode) {
   var isRef = mode === "reference";
@@ -47,12 +65,21 @@ function readSavedState() {
 function writeSavedState(state) {
   try {
     var text = JSON.stringify(state);
-    if (text.length > 7800) return false;
+    if (utf8ByteLen(text) > STORE_SAFE_UTF8_BYTES) return false;
     var res = callHost("store.set", { key: STATE_KEY, value: text });
     return !!(res && res.ok);
   } catch (_) {
     return false;
   }
+}
+
+function setCompactStatus(mode) {
+  callHost("panel.setStatus", {
+    id: PANEL_ID,
+    text: "chi3d",
+    subText: mode === "reference" ? "参考" : "3D",
+    color: "#7299B8"
+  });
 }
 
 function openStudioWithMode(mode, saved) {
@@ -67,12 +94,7 @@ function openStudioWithMode(mode, saved) {
     callHost("ui.toast", { message: "chi3d 面板打开失败: " + (res.error || "unknown") });
     return { ok: false, error: res.error || "panel.open failed" };
   }
-  callHost("panel.setStatus", {
-    id: PANEL_ID,
-    text: "chi3d",
-    subText: mode === "reference" ? "参考" : "3D",
-    color: "#7299B8"
-  });
+  setCompactStatus(mode);
   return { ok: true, mode: mode };
 }
 
@@ -98,18 +120,44 @@ function actionToggleRefMode() {
       collapsed: false,
       persist: true
     });
-    callHost("panel.setStatus", {
-      id: PANEL_ID,
-      text: "chi3d",
-      subText: nextMode === "reference" ? "参考" : "3D",
-      color: "#7299B8"
-    });
+    setCompactStatus(nextMode);
     callHost("ui.toast", {
       message: nextMode === "reference" ? "chi3d：已切换为纯参考小窗" : "chi3d：已展开摆拍工坊"
     });
     return { ok: true, mode: nextMode };
   }
   return openStudioWithMode(nextMode, saved);
+}
+
+// Stylus side-button / shortcut Hold-to-Peek: opens compact reference at cursor, hides on release
+function actionPeekRefStart() {
+  var saved = readSavedState();
+  var boundsRes = callHost("panel.getBounds", { id: PANEL_ID });
+  peekWasOpen = !!(boundsRes.ok && boundsRes.value && boundsRes.value.open);
+  peekWasCollapsed = !!(boundsRes.ok && boundsRes.value && boundsRes.value.collapsed);
+  var target = resolveModeBounds(saved, "reference");
+
+  var res = callHost("panel.open", {
+    id: PANEL_ID,
+    anchor: "cursor",
+    width: target.width,
+    height: target.height,
+    collapsed: false,
+    persist: false
+  });
+  if (res.ok) {
+    setCompactStatus("reference");
+  }
+  return { ok: !!res.ok, peeking: true };
+}
+
+function actionPeekRefEnd() {
+  if (!peekWasOpen) {
+    callHost("panel.close", { id: PANEL_ID });
+  } else if (peekWasCollapsed) {
+    callHost("panel.setBounds", { id: PANEL_ID, collapsed: true, persist: false });
+  }
+  return { ok: true, peeking: false };
 }
 
 function main() {

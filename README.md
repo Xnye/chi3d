@@ -1,6 +1,6 @@
-# chi3d (`xnye.chi3d`)
+# chi3d (`xnye.chi3d`) v1.0.0
 
-ReveriePaint 本地 3D 人偶与打光参考插件。
+ReveriePaint 本地 3D 人偶、解剖、布料与打光参考工坊插件。
 
 - 插件说明：[中文](plugin/README.zh-CN.md) | [English](plugin/README.md)
 - 开源协议：[MIT](LICENSE)
@@ -11,9 +11,12 @@ ReveriePaint 本地 3D 人偶与打光参考插件。
 chi3d/
 ├─ .gitmodules              # 官方 ReveriePaint 稀疏子模块（用于打包校验）
 ├─ pack.sh                  # 调用 pack_plugin.py 校验并打包 plugin/
+├─ preview.html             # 本地 ReveriePaint 宿主模拟预览台
+├─ benchmark.html           # 头身比刻度、DrawCall 与姿态耗时验证台
 ├─ vendor/reverie-paint/    # git submodule（浅克隆 + 稀疏检出）
 ├─ plugin/                  # 打入 .revplugin 根目录的插件源码
 │  ├─ manifest.json
+│  ├─ settings.json
 │  ├─ icon.png
 │  ├─ README.md
 │  ├─ README.zh-CN.md

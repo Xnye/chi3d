@@ -194,7 +194,8 @@
         <button class="btn" data-body="female">女性</button>
       </div>
       <div class="grp" id="surfBtns">
-        <button class="btn active" data-surf="smooth">光滑素体</button>
+        <button class="btn active" data-surf="human">仿真人体(GPU-DQS)</button>
+        <button class="btn" data-surf="smooth">光滑素体</button>
         <button class="btn" data-surf="planar">解剖块面</button>
         <button class="btn" data-surf="muscle">肌肉解剖</button>
       </div>
@@ -250,23 +251,37 @@
       resolveProportion,
       buildArticulatedMannequin
     } from "./plugin/ui/mannequin.js";
+    import { preloadHumanAsset } from "./plugin/ui/human.js";
     import { JOINT_DEFS, POSE_PRESETS, normalizePose } from "./plugin/ui/poses.js";
 
+    await preloadHumanAsset().catch(() => {});
+
     const DEG2RAD = Math.PI / 180;
-    let headRatio = 8.0;
+    let headRatio = 6.5;
     let bodyType = "neutral";
-    let surfaceStyle = "smooth";
+    let surfaceStyle = "human";
     let poseId = "stand";
     let showRulers = true;
+    let renderRaf = 0;
+
+    function requestRenderAll() {
+      if (renderRaf) return;
+      renderRaf = requestAnimationFrame(() => {
+        renderRaf = 0;
+        for (const s of Object.values(stages)) {
+          s.renderer.render(s.scene, s.camera);
+        }
+      });
+    }
 
     const camState = { theta: 0.0, phi: 1.50, radius: 4.55, targetY: 0.90 };
 
     function createStage(canvas) {
-      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMapping = THREE.AgXToneMapping;
+      renderer.toneMappingExposure = 1.04;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
       const scene = new THREE.Scene();
@@ -350,11 +365,15 @@
         s.subject.remove(c);
       }
 
+      if (chiRig && chiRig.deformer && typeof chiRig.deformer.dispose === "function") {
+        chiRig.deformer.dispose();
+      }
       chiRig = buildArticulatedMannequin(mats, { headRatio, bodyType, surfaceStyle });
       s.subject.add(chiRig.root);
 
       const poseObj = POSE_PRESETS.find((p) => p.id === poseId) || POSE_PRESETS[0];
       const pose = normalizePose(poseObj.pose);
+      const t0 = performance.now();
       for (const def of JOINT_DEFS) {
         const g = chiRig.joints[def.id];
         const v = pose[def.id];
@@ -366,6 +385,10 @@
           g.position.y = baseY + (v.ty || 0) * (baseY / 0.92);
         }
       }
+      if (chiRig.deformer && typeof chiRig.deformer.update === "function") {
+        chiRig.deformer.update();
+      }
+      const poseMs = performance.now() - t0;
 
       s.subject.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(s.subject);
@@ -382,18 +405,22 @@
       const wristY = shoulderY - prop.armUpper - prop.armLower;
 
       rebuildRulers(s, size.y, prop.headH);
+      s.renderer.render(s.scene, s.camera);
+      const drawCalls = s.renderer.info.render.calls;
+      const triangles = s.renderer.info.render.triangles;
 
-      const surfLabel = surfaceStyle === "planar" ? "解剖块面" : (surfaceStyle === "muscle" ? "肌肉解剖" : "光滑素体");
+      const surfLabel = surfaceStyle === "human" ? "仿真人体" : (surfaceStyle === "planar" ? "解剖块面" : (surfaceStyle === "muscle" ? "肌肉解剖" : "光滑素体"));
       document.getElementById("subChi").textContent =
         `${headRatio.toFixed(1)}头 · ${bodyType === "male" ? "男性" : bodyType === "female" ? "女性" : "中性"} · ${surfLabel}`;
 
       document.getElementById("telemetryBar").innerHTML =
         `<span>标称: <b>${headRatio.toFixed(1)}头</b></span>` +
-        `<span>实测包围盒总高: <b>${size.y.toFixed(3)}m</b></span>` +
-        `<span>头高: <b>${prop.headH.toFixed(3)}m</b></span>` +
         `<span>实测头身比: <b class="ok">${actualHeads.toFixed(2)} 头</b></span>` +
-        `<span>耻骨占比 (8头标准≈50%): <b>${((crotchY / size.y) * 100).toFixed(1)}%</b></span>` +
+        `<span>DrawCalls: <b class="ok">${drawCalls}</b> (${(triangles / 1000).toFixed(1)}k 三角)</span>` +
+        `<span>姿态更新: <b class="ok">${poseMs.toFixed(2)} ms</b></span>` +
+        `<span>耻骨占比: <b>${((crotchY / size.y) * 100).toFixed(1)}%</b></span>` +
         `<span>垂臂手腕相对耻骨: <b>${((wristY - crotchY) * 100).toFixed(1)} cm</b></span>`;
+      requestRenderAll();
     }
 
     async function loadReferenceGlb(stage, url, targetH = 1.80) {
@@ -424,6 +451,7 @@
       const size2 = new THREE.Vector3();
       new THREE.Box3().setFromObject(stage.subject).getSize(size2);
       rebuildRulers(stage, size2.y, size2.y / 7.8);
+      requestRenderAll();
     }
 
     function syncCameras() {
@@ -438,6 +466,7 @@
         s.camera.lookAt(target);
         s.camera.updateMatrixWorld();
       }
+      requestRenderAll();
     }
 
     function resizeAll() {
@@ -449,13 +478,7 @@
           s.camera.updateProjectionMatrix();
         }
       }
-    }
-
-    function renderLoop() {
-      requestAnimationFrame(renderLoop);
-      for (const s of Object.values(stages)) {
-        s.renderer.render(s.scene, s.camera);
-      }
+      requestRenderAll();
     }
 
     // Shared drag/wheel orbit across all 3 stages
@@ -549,16 +572,18 @@
       showRulers = !showRulers;
       e.target.classList.toggle("active", showRulers);
       e.target.textContent = showRulers ? "头身刻度线:开" : "头身刻度线:关";
-      stages.chi.rulerGroup.visible = showRulers;
+      rebuildChi();
       stages.xbot.rulerGroup.visible = showRulers;
       stages.michelle.rulerGroup.visible = showRulers;
+      requestRenderAll();
     });
 
+    document.getElementById("slRatio").value = String(headRatio);
+    document.getElementById("valRatio").textContent = `${headRatio.toFixed(1)}头`;
     window.addEventListener("resize", resizeAll);
     resizeAll();
     rebuildChi();
     syncCameras();
-    renderLoop();
 
     Promise.all([
       loadReferenceGlb(stages.xbot, "/benchmark_assets/Xbot.glb", 1.80)

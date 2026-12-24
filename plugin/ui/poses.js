@@ -1,4 +1,4 @@
-// chi3d (xnye.chi3d) - Articulated mannequin joint definitions, limits, and 90 built-in pose presets.
+// chi3d (xnye.chi3d) - Articulated mannequin joint definitions, limits, and 168 built-in pose presets.
 // Coordinate convention (Three.js right-handed, character facing +Z, +Y up, +X = character's left):
 // - Upper body (+Y): +rx leans forward, +ry turns to char-left, +rz leans to char-right
 // - Hanging limbs (-Y): -rx swings forward, +rx swings backward;
@@ -284,2024 +284,219 @@ export function mergePoseByScope(currentPose, targetPose, scope = "full") {
 export const POSE_CATEGORIES = [
   { id: "all", name: "全部" },
   { id: "daily", name: "日常" },
-  { id: "action", name: "动态" },
-  { id: "floor", name: "坐卧" },
+  { id: "portrait", name: "立绘" },
   { id: "illust", name: "插画" },
+  { id: "action", name: "动态" },
+  { id: "dance", name: "舞姿" },
+  { id: "floor", name: "坐卧" },
   { id: "music", name: "乐器" }
 ];
 
-// 90 curated anatomical, illustration & conservatory instrument pose presets
-export const POSE_PRESETS = [
-  {
-    id: "stand",
-    cat: "daily",
-    name: "自然站姿",
-    pose: {
-      pelvis: { rx: 2, ry: -8, rz: 4, ty: -0.02 },
-      spine: { rx: -2, ry: 5, rz: -4 },
-      chest: { rx: -2, ry: 6, rz: -3 },
-      head: { rx: 3, ry: -6, rz: 4 },
-      lShoulder: { rx: 4, ry: 8, rz: 10 },
-      lElbow: { rx: -16, ry: -10 },
-      lHand: { rx: 6, rz: -4 },
-      rShoulder: { rx: -6, ry: -10, rz: -12 },
-      rElbow: { rx: -22, ry: 12 },
-      rHand: { rx: 4, rz: 4 },
-      lHip: { rx: -6, ry: 10, rz: 7 },
-      lKnee: { rx: 14 },
-      lFoot: { rx: -4, rz: -4 },
-      rHip: { rx: 4, ry: -6, rz: -3 },
-      rKnee: { rx: 4 },
-      rFoot: { rx: 0, rz: 3 }
-    }
-  },
-  {
-    id: "apose",
-    cat: "daily",
-    name: "基准 A 姿",
-    pose: {
-      pelvis: { ty: 0 },
-      lShoulder: { rz: 24 },
-      lElbow: { rx: -8 },
-      rShoulder: { rz: -24 },
-      rElbow: { rx: -8 },
-      lHip: { rz: 5 },
-      rHip: { rz: -5 }
-    }
-  },
-  {
-    id: "hiprest",
-    cat: "daily",
-    name: "叉腰立姿",
-    pose: {
-      pelvis: { rx: -2, ry: -14, rz: 8, ty: -0.03 },
-      spine: { rx: -4, ry: 8, rz: -8 },
-      chest: { rx: -4, ry: 10, rz: -6 },
-      head: { rx: 4, ry: -10, rz: 8 },
-      lShoulder: { rx: 65, ry: -45, rz: 70 },
-      lElbow: { rx: -105, ry: 15 },
-      lHand: { rx: 20, rz: 20 },
-      rShoulder: { rx: -6, ry: -8, rz: -10 },
-      rElbow: { rx: -18, ry: 10 },
-      lHip: { rx: -8, ry: 14, rz: 12 },
-      lKnee: { rx: 18 },
-      lFoot: { rx: 10 },
-      rHip: { rx: 6, ry: -4, rz: -6 },
-      rKnee: { rx: 2 },
-      rFoot: { rx: 0, rz: 6 }
-    }
-  },
-  {
-    id: "lookback",
-    cat: "daily",
-    name: "回眸转身",
-    pose: {
-      pelvis: { rx: 4, ry: 138, rz: -5, ty: -0.02 },
-      spine: { rx: -4, ry: 22, rz: 4 },
-      chest: { rx: -6, ry: 32, rz: 4 },
-      head: { rx: 4, ry: 58, rz: -8 },
-      lShoulder: { rx: 8, ry: 10, rz: 14 },
-      lElbow: { rx: -30, ry: -14 },
-      rShoulder: { rx: -16, ry: -18, rz: -18 },
-      rElbow: { rx: -46, ry: 20 },
-      lHip: { rx: 6, ry: 6, rz: 6 },
-      lKnee: { rx: 8 },
-      rHip: { rx: -12, ry: -10, rz: -6 },
-      rKnee: { rx: 22 },
-      rFoot: { rx: 16 }
-    }
-  },
-  {
-    id: "armsCrossed",
-    cat: "daily",
-    name: "抱臂站立",
-    pose: {
-      pelvis: { rx: -2, ry: 10, rz: -5, ty: -0.02 },
-      spine: { rx: -3, ry: -6, rz: 4 },
-      chest: { rx: -4, ry: -6, rz: 3 },
-      head: { rx: 5, ry: 8, rz: -5 },
-      lShoulder: { rx: -36, ry: -32, rz: 14 },
-      lElbow: { rx: -112, ry: 22 },
-      lHand: { rx: 10 },
-      rShoulder: { rx: -40, ry: 34, rz: -14 },
-      rElbow: { rx: -118, ry: -24 },
-      rHand: { rx: 10 },
-      lHip: { rx: 4, ry: 6, rz: 5 },
-      lKnee: { rx: 4 },
-      rHip: { rx: -8, ry: -12, rz: -9 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 4 }
-    }
-  },
-  {
-    id: "wave",
-    cat: "daily",
-    name: "举手挥手",
-    pose: {
-      pelvis: { rx: 0, ry: -10, rz: 6, ty: -0.02 },
-      spine: { rx: -3, ry: 6, rz: -6 },
-      chest: { rx: -4, ry: 8, rz: -6 },
-      head: { rx: 2, ry: -8, rz: 10 },
-      rShoulder: { rx: -132, ry: -14, rz: -42 },
-      rElbow: { rx: -58, ry: 18 },
-      rHand: { rx: -12, rz: 14 },
-      lShoulder: { rx: 6, ry: 14, rz: 20 },
-      lElbow: { rx: -48, ry: -26 },
-      lHip: { rx: -8, ry: 10, rz: 8 },
-      lKnee: { rx: 14 },
-      lFoot: { rx: 6 },
-      rHip: { rx: 4, ry: -6, rz: -5 },
-      rKnee: { rx: 3 }
-    }
-  },
-  {
-    id: "think",
-    cat: "daily",
-    name: "托腮思考",
-    pose: {
-      pelvis: { rx: 2, ry: -8, rz: 4, ty: -0.02 },
-      spine: { rx: 4, ry: 4, rz: -3 },
-      chest: { rx: 4, ry: 6, rz: -3 },
-      head: { rx: 14, ry: -8, rz: -10 },
-      rShoulder: { rx: -62, ry: 30, rz: -14 },
-      rElbow: { rx: -128, ry: -20 },
-      rHand: { rx: -20 },
-      lShoulder: { rx: -32, ry: -36, rz: 16 },
-      lElbow: { rx: -98, ry: 20 },
-      lHand: { rx: 8 },
-      lHip: { rx: -6, ry: 10, rz: 7 },
-      lKnee: { rx: 12 },
-      rHip: { rx: 4, ry: -6, rz: -4 },
-      rKnee: { rx: 4 }
-    }
-  },
-  {
-    id: "stretch",
-    cat: "daily",
-    name: "伸懒腰",
-    pose: {
-      pelvis: { rx: -8, ry: 0, rz: 2, ty: 0.01 },
-      spine: { rx: -10, ry: 0, rz: -3 },
-      chest: { rx: -14, ry: 4, rz: -4 },
-      head: { rx: -16, ry: -4, rz: 6 },
-      lShoulder: { rx: -158, ry: 10, rz: 26 },
-      lElbow: { rx: -24, ry: -12 },
-      lHand: { rx: -18 },
-      rShoulder: { rx: -154, ry: -10, rz: -28 },
-      rElbow: { rx: -26, ry: 12 },
-      rHand: { rx: -18 },
-      lHip: { rx: 4, ry: 8, rz: 9 },
-      lKnee: { rx: 4 },
-      rHip: { rx: -4, ry: -8, rz: -9 },
-      rKnee: { rx: 6 }
-    }
-  },
-  {
-    id: "bow",
-    cat: "daily",
-    name: "鞠躬致意",
-    pose: {
-      pelvis: { rx: 30, ry: 0, rz: 0, ty: -0.05 },
-      spine: { rx: 18, ry: 0, rz: 0 },
-      chest: { rx: 10, ry: 0, rz: 0 },
-      head: { rx: 14, ry: 0, rz: 0 },
-      lShoulder: { rx: -46, ry: -8, rz: 8 },
-      lElbow: { rx: -18, ry: 12 },
-      rShoulder: { rx: -46, ry: 8, rz: -8 },
-      rElbow: { rx: -18, ry: -12 },
-      lHip: { rx: -28, rz: 4 },
-      lKnee: { rx: 10 },
-      lFoot: { rx: -6 },
-      rHip: { rx: -28, rz: -4 },
-      rKnee: { rx: 10 },
-      rFoot: { rx: -6 }
-    }
-  },
-  {
-    id: "walk",
-    cat: "action",
-    name: "行走动态",
-    pose: {
-      pelvis: { rx: 4, ry: -10, rz: -3, ty: -0.04 },
-      spine: { rx: 4, ry: 8, rz: 3 },
-      chest: { rx: 4, ry: 10, rz: 2 },
-      head: { rx: -4, ry: -8, rz: -2 },
-      lShoulder: { rx: -32, ry: 6, rz: 8 },
-      lElbow: { rx: -38, ry: -15 },
-      rShoulder: { rx: 28, ry: -8, rz: -8 },
-      rElbow: { rx: -20, ry: 10 },
-      lHip: { rx: 24, ry: 4, rz: 3 },
-      lKnee: { rx: 26 },
-      lFoot: { rx: 18 },
-      rHip: { rx: -32, ry: -4, rz: -3 },
-      rKnee: { rx: 12 },
-      rFoot: { rx: -10 }
-    }
-  },
-  {
-    id: "run",
-    cat: "action",
-    name: "奔跑冲刺",
-    pose: {
-      pelvis: { rx: 16, ry: -14, rz: -4, ty: -0.08 },
-      spine: { rx: 12, ry: 12, rz: 4 },
-      chest: { rx: 10, ry: 16, rz: 3 },
-      head: { rx: -18, ry: -14, rz: -2 },
-      lShoulder: { rx: -58, ry: 15, rz: 14 },
-      lElbow: { rx: -96, ry: -35 },
-      rShoulder: { rx: 46, ry: -12, rz: -12 },
-      rElbow: { rx: -82, ry: 25 },
-      lHip: { rx: 38, ry: 4, rz: 4 },
-      lKnee: { rx: 72 },
-      lFoot: { rx: 28 },
-      rHip: { rx: -66, ry: -6, rz: -4 },
-      rKnee: { rx: 46 },
-      rFoot: { rx: -12 }
-    }
-  },
-  {
-    id: "jump",
-    cat: "action",
-    name: "腾跃空中",
-    pose: {
-      pelvis: { rx: -8, ry: 12, rz: -6, ty: 0.22 },
-      spine: { rx: -10, ry: -10, rz: 6 },
-      chest: { rx: -8, ry: -12, rz: 6 },
-      head: { rx: 14, ry: 10, rz: -6 },
-      lShoulder: { rx: -135, ry: 10, rz: 28 },
-      lElbow: { rx: -36, ry: -18 },
-      rShoulder: { rx: 32, ry: -14, rz: -38 },
-      rElbow: { rx: -62, ry: 15 },
-      lHip: { rx: -74, ry: 10, rz: 12 },
-      lKnee: { rx: 94 },
-      lFoot: { rx: 40 },
-      rHip: { rx: 22, ry: -8, rz: -10 },
-      rKnee: { rx: 52 },
-      rFoot: { rx: 48 }
-    }
-  },
-  {
-    id: "punch",
-    cat: "action",
-    name: "出拳格斗",
-    pose: {
-      pelvis: { rx: 8, ry: -34, rz: 0, ty: -0.09 },
-      spine: { rx: 8, ry: -16, rz: -4 },
-      chest: { rx: 6, ry: -20, rz: -4 },
-      head: { rx: -6, ry: 54, rz: 4 },
-      rShoulder: { rx: -90, ry: -16, rz: -12 },
-      rElbow: { rx: -8, ry: 20 },
-      rHand: { rx: 0, rz: 0 },
-      lShoulder: { rx: -42, ry: 34, rz: 26 },
-      lElbow: { rx: -112, ry: -55 },
-      lHand: { rx: 12 },
-      lHip: { rx: -38, ry: 18, rz: 14 },
-      lKnee: { rx: 36 },
-      lFoot: { rx: -6 },
-      rHip: { rx: 28, ry: -16, rz: -14 },
-      rKnee: { rx: 20 },
-      rFoot: { rx: 18 }
-    }
-  },
-  {
-    id: "sword",
-    cat: "action",
-    name: "挥剑斩击",
-    pose: {
-      pelvis: { rx: 10, ry: 28, rz: -5, ty: -0.10 },
-      spine: { rx: 8, ry: 18, rz: 5 },
-      chest: { rx: 6, ry: 22, rz: 5 },
-      head: { rx: -6, ry: -46, rz: -4 },
-      rShoulder: { rx: -122, ry: -24, rz: -34 },
-      rElbow: { rx: -44, ry: 30 },
-      rHand: { rx: -20, rz: -15 },
-      lShoulder: { rx: -72, ry: 42, rz: 10 },
-      lElbow: { rx: -76, ry: -40 },
-      lHand: { rx: -12 },
-      rHip: { rx: -40, ry: -18, rz: -14 },
-      rKnee: { rx: 38 },
-      rFoot: { rx: -6 },
-      lHip: { rx: 26, ry: 14, rz: 14 },
-      lKnee: { rx: 22 },
-      lFoot: { rx: 16 }
-    }
-  },
-  {
-    id: "kick",
-    cat: "action",
-    name: "前高踢腿",
-    pose: {
-      pelvis: { rx: -14, ry: -24, rz: -10, ty: -0.05 },
-      spine: { rx: -8, ry: 14, rz: 8 },
-      chest: { rx: -6, ry: 16, rz: 6 },
-      head: { rx: 12, ry: -6, rz: -4 },
-      lShoulder: { rx: -54, ry: -18, rz: 24 },
-      lElbow: { rx: -102, ry: 18 },
-      rShoulder: { rx: -44, ry: 20, rz: -26 },
-      rElbow: { rx: -108, ry: -20 },
-      lHip: { rx: 6, ry: 16, rz: 8 },
-      lKnee: { rx: 14 },
-      lFoot: { rx: -4 },
-      rHip: { rx: -112, ry: -10, rz: -14 },
-      rKnee: { rx: 12 },
-      rFoot: { rx: 44 }
-    }
-  },
-  {
-    id: "bowDraw",
-    cat: "action",
-    name: "拉弓瞄准",
-    pose: {
-      pelvis: { rx: 4, ry: -64, rz: 0, ty: -0.06 },
-      spine: { rx: 2, ry: -6, rz: 2 },
-      chest: { rx: 2, ry: -8, rz: 2 },
-      head: { rx: 0, ry: 72, rz: -4 },
-      lShoulder: { rx: -14, ry: 12, rz: 92 },
-      lElbow: { rx: -6, ry: -10 },
-      lHand: { rx: 0, rz: -12 },
-      rShoulder: { rx: -22, ry: -22, rz: -96 },
-      rElbow: { rx: -124, ry: 28 },
-      rHand: { rx: 12 },
-      lHip: { rx: -14, ry: 22, rz: 24 },
-      lKnee: { rx: 18 },
-      lFoot: { rx: -4 },
-      rHip: { rx: 10, ry: -16, rz: -22 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 6 }
-    }
-  },
-  {
-    id: "guard",
-    cat: "action",
-    name: "架势格挡",
-    pose: {
-      pelvis: { rx: 12, ry: -24, rz: 0, ty: -0.04 },
-      spine: { rx: 10, ry: 10, rz: 0 },
-      chest: { rx: 8, ry: 12, rz: 0 },
-      head: { rx: -14, ry: 4, rz: 0 },
-      lShoulder: { rx: -86, ry: -28, rz: 18 },
-      lElbow: { rx: -114, ry: 22 },
-      rShoulder: { rx: -80, ry: 26, rz: -18 },
-      rElbow: { rx: -108, ry: -22 },
-      lHip: { rx: -42, ry: 16, rz: 14 },
-      lKnee: { rx: 46 },
-      lFoot: { rx: -8 },
-      rHip: { rx: 24, ry: -14, rz: -14 },
-      rKnee: { rx: 28 },
-      rFoot: { rx: 14 }
-    }
-  },
-  {
-    id: "landing",
-    cat: "action",
-    name: "英雄落地",
-    pose: {
-      pelvis: { rx: 24, ry: -18, rz: 4, ty: -0.46 },
-      spine: { rx: 18, ry: 10, rz: -4 },
-      chest: { rx: 16, ry: 14, rz: -4 },
-      head: { rx: -32, ry: 12, rz: 0 },
-      rShoulder: { rx: -68, ry: -10, rz: -14 },
-      rElbow: { rx: -10, ry: 12 },
-      rHand: { rx: -58 },
-      lShoulder: { rx: 48, ry: 12, rz: 40 },
-      lElbow: { rx: -42, ry: -18 },
-      lHip: { rx: -122, ry: 14, rz: 18 },
-      lKnee: { rx: 104 },
-      lFoot: { rx: -4 },
-      rHip: { rx: 8, ry: -12, rz: -12 },
-      rKnee: { rx: 82 },
-      rFoot: { rx: 44 }
-    }
-  },
-  {
-    id: "sit",
-    cat: "floor",
-    name: "常规坐姿",
-    pose: {
-      pelvis: { rx: -6, ry: 0, rz: 0, ty: -0.44 },
-      spine: { rx: 10, ry: 0, rz: 0 },
-      chest: { rx: 8, ry: 4, rz: 0 },
-      head: { rx: -4, ry: -6, rz: 3 },
-      lShoulder: { rx: -22, ry: 14, rz: 10 },
-      lElbow: { rx: -58, ry: -30 },
-      lHand: { rx: 12 },
-      rShoulder: { rx: -26, ry: -14, rz: -10 },
-      rElbow: { rx: -64, ry: 30 },
-      rHand: { rx: 10 },
-      lHip: { rx: -88, ry: 8, rz: 8 },
-      lKnee: { rx: 90 },
-      lFoot: { rx: 8 },
-      rHip: { rx: -86, ry: -6, rz: -6 },
-      rKnee: { rx: 82 },
-      rFoot: { rx: 10 }
-    }
-  },
-  {
-    id: "crouch",
-    cat: "floor",
-    name: "蹲姿蓄力",
-    pose: {
-      pelvis: { rx: 24, ry: -12, rz: 0, ty: -0.42 },
-      spine: { rx: 22, ry: 10, rz: 0 },
-      chest: { rx: 16, ry: 10, rz: 0 },
-      head: { rx: -32, ry: -8, rz: 0 },
-      lShoulder: { rx: -64, ry: 12, rz: 18 },
-      lElbow: { rx: -36, ry: -20 },
-      lHand: { rx: -45 },
-      rShoulder: { rx: 34, ry: -15, rz: -26 },
-      rElbow: { rx: -65, ry: 20 },
-      lHip: { rx: -116, ry: 14, rz: 18 },
-      lKnee: { rx: 112 },
-      lFoot: { rx: -12 },
-      rHip: { rx: -32, ry: -12, rz: -16 },
-      rKnee: { rx: 118 },
-      rFoot: { rx: 42 }
-    }
-  },
-  {
-    id: "seiza",
-    cat: "floor",
-    name: "正坐跪姿",
-    pose: {
-      pelvis: { rx: 4, ry: 0, rz: 0, ty: -0.58 },
-      spine: { rx: -2, ry: 0, rz: 0 },
-      chest: { rx: -2, ry: 0, rz: 0 },
-      head: { rx: 4, ry: 0, rz: 0 },
-      lShoulder: { rx: -18, ry: -12, rz: 10 },
-      lElbow: { rx: -42, ry: 16 },
-      lHand: { rx: 18 },
-      rShoulder: { rx: -18, ry: 12, rz: -10 },
-      rElbow: { rx: -42, ry: -16 },
-      rHand: { rx: 18 },
-      lHip: { rx: -58, ry: 4, rz: 6 },
-      lKnee: { rx: 146 },
-      lFoot: { rx: 65 },
-      rHip: { rx: -58, ry: -4, rz: -6 },
-      rKnee: { rx: 146 },
-      rFoot: { rx: 65 }
-    }
-  },
-  {
-    id: "crossLeg",
-    cat: "floor",
-    name: "盘腿坐姿",
-    pose: {
-      pelvis: { rx: -10, ry: 0, rz: 0, ty: -0.76 },
-      spine: { rx: 10, ry: 0, rz: 0 },
-      chest: { rx: 6, ry: 0, rz: 0 },
-      head: { rx: -2, ry: -4, rz: 2 },
-      lShoulder: { rx: -18, ry: 10, rz: 18 },
-      lElbow: { rx: -50, ry: -18 },
-      lHand: { rx: 14 },
-      rShoulder: { rx: -18, ry: -10, rz: -18 },
-      rElbow: { rx: -50, ry: 18 },
-      rHand: { rx: 14 },
-      lHip: { rx: -128, ry: 56, rz: 40 },
-      lKnee: { rx: 108 },
-      lFoot: { rx: 0, rz: -24 },
-      rHip: { rx: -116, ry: -68, rz: -34 },
-      rKnee: { rx: 132 },
-      rFoot: { rx: 0, rz: 24 }
-    }
-  },
-  {
-    id: "kneelOne",
-    cat: "floor",
-    name: "单膝跪地",
-    pose: {
-      pelvis: { rx: 6, ry: -10, rz: 0, ty: -0.41 },
-      spine: { rx: 4, ry: 6, rz: 0 },
-      chest: { rx: 2, ry: 6, rz: 0 },
-      head: { rx: -4, ry: -6, rz: 0 },
-      lShoulder: { rx: -32, ry: 10, rz: 10 },
-      lElbow: { rx: -62, ry: -24 },
-      rShoulder: { rx: 6, ry: -8, rz: -12 },
-      rElbow: { rx: -26, ry: 12 },
-      lHip: { rx: -102, ry: 6, rz: 8 },
-      lKnee: { rx: 98 },
-      lFoot: { rx: 0 },
-      rHip: { rx: 2, ry: -4, rz: -6 },
-      rKnee: { rx: 98 },
-      rFoot: { rx: 56 }
-    }
-  },
-  {
-    id: "recline",
-    cat: "floor",
-    name: "半卧斜倚",
-    pose: {
-      pelvis: { rx: -36, ry: -16, rz: 8, ty: -0.80 },
-      spine: { rx: 16, ry: 10, rz: -6 },
-      chest: { rx: 12, ry: 10, rz: -6 },
-      head: { rx: 12, ry: -10, rz: 8 },
-      lShoulder: { rx: 44, ry: 10, rz: 26 },
-      lElbow: { rx: -20, ry: -10 },
-      lHand: { rx: -58 },
-      rShoulder: { rx: -38, ry: -16, rz: -16 },
-      rElbow: { rx: -56, ry: 25 },
-      lHip: { rx: -104, ry: 14, rz: 14 },
-      lKnee: { rx: 98 },
-      lFoot: { rx: 16 },
-      rHip: { rx: -68, ry: -10, rz: -10 },
-      rKnee: { rx: 16 },
-      rFoot: { rx: 28 }
-    }
-  },
-  // ---- Expanded 12 Additional Human Poses (Total 36) ----
-  {
-    id: "handsBehind",
-    cat: "daily",
-    name: "背手站立",
-    pose: {
-      pelvis: { rx: -2, ry: -10, rz: 4, ty: -0.02 },
-      spine: { rx: -4, ry: 6, rz: -4 },
-      chest: { rx: -6, ry: 8, rz: -3 },
-      head: { rx: 4, ry: -10, rz: 7 },
-      lShoulder: { rx: 26, ry: -18, rz: 16 },
-      lElbow: { rx: -58, ry: 34 },
-      lHand: { rx: 12 },
-      rShoulder: { rx: 26, ry: 18, rz: -16 },
-      rElbow: { rx: -58, ry: -34 },
-      rHand: { rx: 12 },
-      lHip: { rx: -4, ry: 8, rz: 6 },
-      lKnee: { rx: 8 },
-      rHip: { rx: 4, ry: -6, rz: -4 },
-      rKnee: { rx: 4 }
-    }
-  },
-  {
-    id: "pointForward",
-    cat: "daily",
-    name: "前指姿态",
-    pose: {
-      pelvis: { rx: 4, ry: -22, rz: 3, ty: -0.03 },
-      spine: { rx: 2, ry: 10, rz: -3 },
-      chest: { rx: 2, ry: 14, rz: -2 },
-      head: { rx: -2, ry: -4, rz: 2 },
-      rShoulder: { rx: -88, ry: -6, rz: -8 },
-      rElbow: { rx: -6, ry: 8 },
-      rHand: { rx: 0, rz: 0 },
-      lShoulder: { rx: 10, ry: 20, rz: 32 },
-      lElbow: { rx: -84, ry: -46 },
-      lHand: { rx: 18 },
-      lHip: { rx: -18, ry: 12, rz: 10 },
-      lKnee: { rx: 18 },
-      lFoot: { rx: -4 },
-      rHip: { rx: 14, ry: -10, rz: -8 },
-      rKnee: { rx: 8 },
-      rFoot: { rx: 8 }
-    }
-  },
-  {
-    id: "leanWall",
-    cat: "daily",
-    name: "倚靠松弛",
-    pose: {
-      pelvis: { rx: -10, ry: 14, rz: -8, ty: -0.04 },
-      spine: { rx: 6, ry: -6, rz: 8 },
-      chest: { rx: 4, ry: -6, rz: 6 },
-      head: { rx: 8, ry: 14, rz: -8 },
-      lShoulder: { rx: 12, ry: -10, rz: 12 },
-      lElbow: { rx: -36, ry: 18 },
-      rShoulder: { rx: -14, ry: 18, rz: -18 },
-      rElbow: { rx: -68, ry: -24 },
-      lHip: { rx: -14, ry: 10, rz: 6 },
-      lKnee: { rx: 10 },
-      rHip: { rx: -28, ry: -14, rz: -10 },
-      rKnee: { rx: 64 },
-      rFoot: { rx: 28 }
-    }
-  },
-  {
-    id: "salute",
-    cat: "daily",
-    name: "立正敬礼",
-    pose: {
-      pelvis: { rx: -2, ry: 0, rz: 0, ty: 0 },
-      spine: { rx: -3, ry: 0, rz: 0 },
-      chest: { rx: -4, ry: 0, rz: 0 },
-      head: { rx: -2, ry: 0, rz: 0 },
-      rShoulder: { rx: -74, ry: 16, rz: -48 },
-      rElbow: { rx: -126, ry: -24 },
-      rHand: { rx: -8, rz: 6 },
-      lShoulder: { rx: 2, ry: 4, rz: 9 },
-      lElbow: { rx: -10, ry: -6 },
-      lHip: { rx: 0, ry: 6, rz: 4 },
-      lKnee: { rx: 2 },
-      rHip: { rx: 0, ry: -6, rz: -4 },
-      rKnee: { rx: 2 }
-    }
-  },
-  {
-    id: "dashSlide",
-    cat: "action",
-    name: "低姿滑铲",
-    pose: {
-      pelvis: { rx: -32, ry: -26, rz: 10, ty: -0.36 },
-      spine: { rx: 20, ry: 14, rz: -8 },
-      chest: { rx: 16, ry: 14, rz: -6 },
-      head: { rx: 12, ry: 10, rz: -4 },
-      lShoulder: { rx: -42, ry: 12, rz: 46 },
-      lElbow: { rx: -32, ry: -14 },
-      rShoulder: { rx: 32, ry: -10, rz: -38 },
-      rElbow: { rx: -24, ry: 16 },
-      rHand: { rx: -48 },
-      lHip: { rx: -76, ry: 10, rz: 10 },
-      lKnee: { rx: 14 },
-      lFoot: { rx: 22 },
-      rHip: { rx: -34, ry: -24, rz: -26 },
-      rKnee: { rx: 118 },
-      rFoot: { rx: 34 }
-    }
-  },
-  {
-    id: "uppercut",
-    cat: "action",
-    name: "上勾重拳",
-    pose: {
-      pelvis: { rx: 10, ry: 30, rz: -8, ty: -0.06 },
-      spine: { rx: -4, ry: 18, rz: 8 },
-      chest: { rx: -10, ry: 22, rz: 8 },
-      head: { rx: -10, ry: -46, rz: -6 },
-      rShoulder: { rx: -108, ry: 24, rz: -16 },
-      rElbow: { rx: -88, ry: -32 },
-      rHand: { rx: 10 },
-      lShoulder: { rx: -52, ry: -30, rz: 24 },
-      lElbow: { rx: -116, ry: 28 },
-      lHip: { rx: -46, ry: 18, rz: 16 },
-      lKnee: { rx: 48 },
-      lFoot: { rx: -8 },
-      rHip: { rx: 22, ry: -14, rz: -14 },
-      rKnee: { rx: 34 },
-      rFoot: { rx: 28 }
-    }
-  },
-  {
-    id: "backflipArc",
-    cat: "action",
-    name: "空中反弓",
-    pose: {
-      pelvis: { rx: -34, ry: 8, rz: -4, ty: 0.26 },
-      spine: { rx: -24, ry: -4, rz: 4 },
-      chest: { rx: -22, ry: -6, rz: 4 },
-      head: { rx: -24, ry: 0, rz: 0 },
-      lShoulder: { rx: -124, ry: 12, rz: 46 },
-      lElbow: { rx: -34, ry: -14 },
-      rShoulder: { rx: -118, ry: -12, rz: -48 },
-      rElbow: { rx: -38, ry: 14 },
-      lHip: { rx: 26, ry: 8, rz: 12 },
-      lKnee: { rx: 68 },
-      lFoot: { rx: 46 },
-      rHip: { rx: 14, ry: -8, rz: -10 },
-      rKnee: { rx: 86 },
-      rFoot: { rx: 50 }
-    }
-  },
-  {
-    id: "spinKick",
-    cat: "action",
-    name: "侧展高踢",
-    pose: {
-      pelvis: { rx: -4, ry: -56, rz: -26, ty: 0.04 },
-      spine: { rx: 4, ry: 18, rz: 12 },
-      chest: { rx: 4, ry: 22, rz: 10 },
-      head: { rx: 2, ry: 32, rz: 10 },
-      lShoulder: { rx: -42, ry: -20, rz: 36 },
-      lElbow: { rx: -94, ry: 18 },
-      rShoulder: { rx: -34, ry: 18, rz: -48 },
-      rElbow: { rx: -86, ry: -18 },
-      lHip: { rx: 4, ry: 22, rz: 20 },
-      lKnee: { rx: 12 },
-      lFoot: { rx: -6 },
-      rHip: { rx: -38, ry: -24, rz: -78 },
-      rKnee: { rx: 8 },
-      rFoot: { rx: 38 }
-    }
-  },
-  {
-    id: "sneak",
-    cat: "action",
-    name: "潜行猫步",
-    pose: {
-      pelvis: { rx: 24, ry: -14, rz: 4, ty: -0.12 },
-      spine: { rx: 18, ry: 10, rz: -4 },
-      chest: { rx: 14, ry: 12, rz: -2 },
-      head: { rx: -28, ry: -6, rz: 0 },
-      lShoulder: { rx: -46, ry: -14, rz: 22 },
-      lElbow: { rx: -74, ry: 18 },
-      lHand: { rx: -24 },
-      rShoulder: { rx: 18, ry: 14, rz: -24 },
-      rElbow: { rx: -86, ry: -18 },
-      rHand: { rx: -16 },
-      lHip: { rx: -68, ry: 8, rz: 10 },
-      lKnee: { rx: 74 },
-      lFoot: { rx: -10 },
-      rHip: { rx: 12, ry: -8, rz: -8 },
-      rKnee: { rx: 64 },
-      rFoot: { rx: 30 }
-    }
-  },
-  {
-    id: "hugKnees",
-    cat: "floor",
-    name: "抱膝坐姿",
-    pose: {
-      pelvis: { rx: -16, ry: 0, rz: 0, ty: -0.80 },
-      spine: { rx: 24, ry: 0, rz: 0 },
-      chest: { rx: 20, ry: 0, rz: 0 },
-      head: { rx: 18, ry: -8, rz: 8 },
-      lShoulder: { rx: -68, ry: -22, rz: 14 },
-      lElbow: { rx: -86, ry: 26 },
-      lHand: { rx: 14 },
-      rShoulder: { rx: -68, ry: 22, rz: -14 },
-      rElbow: { rx: -88, ry: -26 },
-      rHand: { rx: 14 },
-      lHip: { rx: -130, ry: 8, rz: 10 },
-      lKnee: { rx: 112 },
-      lFoot: { rx: 8 },
-      rHip: { rx: -128, ry: -8, rz: -10 },
-      rKnee: { rx: 110 },
-      rFoot: { rx: 8 }
-    }
-  },
-  {
-    id: "sideSit",
-    cat: "floor",
-    name: "侧身坐姿",
-    pose: {
-      pelvis: { rx: -8, ry: 18, rz: -10, ty: -0.72 },
-      spine: { rx: 6, ry: -10, rz: 10 },
-      chest: { rx: 6, ry: -12, rz: 8 },
-      head: { rx: 4, ry: 10, rz: -8 },
-      lShoulder: { rx: 14, ry: 8, rz: 28 },
-      lElbow: { rx: -8, ry: -10 },
-      lHand: { rx: -58 },
-      rShoulder: { rx: -26, ry: 16, rz: -14 },
-      rElbow: { rx: -62, ry: -20 },
-      lHip: { rx: -104, ry: 48, rz: 32 },
-      lKnee: { rx: 108 },
-      lFoot: { rx: 6, rz: -20 },
-      rHip: { rx: -52, ry: 52, rz: -8 },
-      rKnee: { rx: 132 },
-      rFoot: { rx: 50, rz: -14 }
-    }
-  },
-  {
-    id: "proneChin",
-    cat: "floor",
-    name: "俯卧翘腿",
-    pose: {
-      pelvis: { rx: 88, ry: 0, rz: 0, ty: -0.82 },
-      spine: { rx: -18, ry: 0, rz: 0 },
-      chest: { rx: -22, ry: 0, rz: 0 },
-      head: { rx: -32, ry: -6, rz: 6 },
-      lShoulder: { rx: -62, ry: -60, rz: -5 },
-      lElbow: { rx: -142, ry: 18 },
-      lHand: { rx: -14 },
-      rShoulder: { rx: -62, ry: 60, rz: 5 },
-      rElbow: { rx: -142, ry: -18 },
-      rHand: { rx: -14 },
-      lHip: { rx: 10, ry: 4, rz: 8 },
-      lKnee: { rx: 94 },
-      lFoot: { rx: 44 },
-      rHip: { rx: 10, ry: -4, rz: -8 },
-      rKnee: { rx: 68 },
-      rFoot: { rx: 40 }
-    }
-  },
-  // ---- Expanded 24 Additional Full-Body Poses (Total 60) ----
-  {
-    id: "tpose",
-    cat: "daily",
-    name: "标准 T 姿",
-    pose: {
-      pelvis: { ty: 0 },
-      lShoulder: { rz: 90 },
-      lElbow: { rx: -2 },
-      rShoulder: { rz: -90 },
-      rElbow: { rx: -2 },
-      lHip: { rz: 3 },
-      rHip: { rz: -3 }
-    }
-  },
-  {
-    id: "peacePose",
-    cat: "daily",
-    name: "剪刀手比耶",
-    pose: {
-      pelvis: { rx: -2, ry: -12, rz: 7, ty: 0.02 },
-      spine: { rx: -3, ry: 8, rz: -6 },
-      chest: { rx: -4, ry: 10, rz: -5 },
-      head: { rx: 4, ry: -8, rz: 12 },
-      rShoulder: { rx: -80, ry: 10, rz: -40 },
-      rElbow: { rx: -116, ry: -32 },
-      rHand: { rx: -8, rz: 8 },
-      lShoulder: { rx: 30, ry: -20, rz: 20 },
-      lElbow: { rx: -82, ry: 20 },
-      lHand: { rx: 20, rz: -12 },
-      lHip: { rx: 4, ry: 6, rz: 5 },
-      lKnee: { rx: 4 },
-      lFoot: { rx: 0, rz: -4 },
-      rHip: { rx: -14, ry: 12, rz: -10 },
-      rKnee: { rx: 28 },
-      rFoot: { rx: 14, rz: 4 }
-    }
-  },
-  {
-    id: "handsInPocket",
-    cat: "daily",
-    name: "插兜酷站",
-    pose: {
-      pelvis: { rx: -8, ry: 14, rz: -5, ty: 0.00 },
-      spine: { rx: 6, ry: -8, rz: 4 },
-      chest: { rx: 6, ry: -8, rz: 3 },
-      head: { rx: 8, ry: 10, rz: -6 },
-      lShoulder: { rx: 22, ry: -20, rz: 22 },
-      lElbow: { rx: -64, ry: 18 },
-      lHand: { rx: 14, rz: 8 },
-      rShoulder: { rx: 20, ry: 26, rz: -22 },
-      rElbow: { rx: -66, ry: -18 },
-      rHand: { rx: 14, rz: -8 },
-      lHip: { rx: 8, ry: 10, rz: 6 },
-      lKnee: { rx: 4 },
-      lFoot: { rx: 0, rz: 3 },
-      rHip: { rx: -10, ry: -10, rz: -6 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 2, rz: -3 }
-    }
-  },
-  {
-    id: "pray",
-    cat: "daily",
-    name: "双手合十",
-    pose: {
-      pelvis: { rx: 2, ry: 0, rz: 2, ty: 0.00 },
-      spine: { rx: 4, ry: 0, rz: -2 },
-      chest: { rx: 4, ry: 0, rz: -2 },
-      head: { rx: 16, ry: 0, rz: 4 },
-      lShoulder: { rx: -28, ry: -46, rz: -3 },
-      lElbow: { rx: -114, ry: -32 },
-      lHand: { rx: -7, rz: 40 },
-      rShoulder: { rx: -28, ry: 46, rz: 3 },
-      rElbow: { rx: -114, ry: 32 },
-      rHand: { rx: -7, rz: -40 },
-      lHip: { rx: -4, ry: 6, rz: 5 },
-      lKnee: { rx: 6 },
-      lFoot: { rx: 0 },
-      rHip: { rx: 2, ry: -6, rz: -4 },
-      rKnee: { rx: 4 },
-      rFoot: { rx: 0 }
-    }
-  },
-  {
-    id: "cheerBoth",
-    cat: "daily",
-    name: "双臂欢呼",
-    pose: {
-      pelvis: { rx: -6, ry: -6, rz: 3, ty: 0.04 },
-      spine: { rx: -8, ry: 4, rz: -3 },
-      chest: { rx: -10, ry: 4, rz: -3 },
-      head: { rx: -14, ry: -4, rz: 6 },
-      lShoulder: { rx: -152, ry: 12, rz: 34 },
-      lElbow: { rx: -16, ry: -12 },
-      lHand: { rx: -12, rz: -8 },
-      rShoulder: { rx: -156, ry: -12, rz: -36 },
-      rElbow: { rx: -14, ry: 12 },
-      rHand: { rx: -12, rz: 8 },
-      lHip: { rx: -8, ry: 10, rz: 12 },
-      lKnee: { rx: 12 },
-      lFoot: { rx: 14 },
-      rHip: { rx: 6, ry: -10, rz: -10 },
-      rKnee: { rx: 10 },
-      rFoot: { rx: 14 }
-    }
-  },
-  {
-    id: "phoneHold",
-    cat: "daily",
-    name: "单手持机",
-    pose: {
-      pelvis: { rx: 2, ry: -8, rz: 4, ty: 0.01 },
-      spine: { rx: 4, ry: 5, rz: -4 },
-      chest: { rx: 6, ry: 6, rz: -3 },
-      head: { rx: 26, ry: -8, rz: 4 },
-      rShoulder: { rx: -24, ry: 28, rz: -12 },
-      rElbow: { rx: -96, ry: -54 },
-      rHand: { rx: -16, rz: -6 },
-      lShoulder: { rx: -12, ry: -20, rz: 12 },
-      lElbow: { rx: -48, ry: 18 },
-      lHand: { rx: 6 },
-      lHip: { rx: -6, ry: 10, rz: 7 },
-      lKnee: { rx: 12 },
-      lFoot: { rx: -2 },
-      rHip: { rx: 4, ry: -6, rz: -4 },
-      rKnee: { rx: 4 },
-      rFoot: { rx: 0 }
-    }
-  },
-  {
-    id: "catwalk",
-    cat: "daily",
-    name: "模特台步",
-    pose: {
-      pelvis: { rx: -4, ry: -18, rz: -8, ty: 0.00 },
-      spine: { rx: -4, ry: 14, rz: 8 },
-      chest: { rx: -6, ry: 18, rz: 6 },
-      head: { rx: -4, ry: -12, rz: -4 },
-      lShoulder: { rx: 16, ry: 8, rz: 12 },
-      lElbow: { rx: -18, ry: -14 },
-      lHand: { rx: 12, rz: -8 },
-      rShoulder: { rx: -18, ry: -8, rz: -14 },
-      rElbow: { rx: -26, ry: 16 },
-      rHand: { rx: 14, rz: 8 },
-      lHip: { rx: -22, ry: 8, rz: -2 },
-      lKnee: { rx: 8 },
-      lFoot: { rx: 14 },
-      rHip: { rx: 16, ry: -6, rz: -2 },
-      rKnee: { rx: 18 },
-      rFoot: { rx: 18 }
-    }
-  },
-  {
-    id: "carryHug",
-    cat: "daily",
-    name: "怀抱物件",
-    pose: {
-      pelvis: { rx: -6, ry: 6, rz: -3, ty: 0.00 },
-      spine: { rx: -6, ry: -4, rz: 3 },
-      chest: { rx: -4, ry: -4, rz: 2 },
-      head: { rx: 8, ry: 4, rz: -5 },
-      lShoulder: { rx: -12, ry: -22, rz: 16 },
-      lElbow: { rx: -94, ry: 46 },
-      lHand: { rx: 10, rz: -10 },
-      rShoulder: { rx: -14, ry: 22, rz: -16 },
-      rElbow: { rx: -96, ry: -46 },
-      rHand: { rx: 10, rz: 10 },
-      lHip: { rx: 4, ry: 8, rz: 5 },
-      lKnee: { rx: 6 },
-      rHip: { rx: -6, ry: -8, rz: -7 },
-      rKnee: { rx: 12 }
-    }
-  },
-  {
-    id: "floatMagic",
-    cat: "action",
-    name: "浮空施法",
-    pose: {
-      pelvis: { rx: -14, ry: -18, rz: 8, ty: 0.28 },
-      spine: { rx: -12, ry: 12, rz: -6 },
-      chest: { rx: -12, ry: 16, rz: -6 },
-      head: { rx: 14, ry: -10, rz: 8 },
-      rShoulder: { rx: -88, ry: -14, rz: -24 },
-      rElbow: { rx: -28, ry: 36 },
-      rHand: { rx: -28, rz: 10 },
-      lShoulder: { rx: -32, ry: 24, rz: 54 },
-      lElbow: { rx: -54, ry: -32 },
-      lHand: { rx: -18, rz: -12 },
-      lHip: { rx: -34, ry: 14, rz: 12 },
-      lKnee: { rx: 72 },
-      lFoot: { rx: 52 },
-      rHip: { rx: 10, ry: -10, rz: -8 },
-      rKnee: { rx: 28 },
-      rFoot: { rx: 56 }
-    }
-  },
-  {
-    id: "dualPistol",
-    cat: "action",
-    name: "双枪瞄准",
-    pose: {
-      pelvis: { rx: 10, ry: -26, rz: 0, ty: -0.07 },
-      spine: { rx: 8, ry: 12, rz: 0 },
-      chest: { rx: 6, ry: 16, rz: 0 },
-      head: { rx: -12, ry: -4, rz: -6 },
-      rShoulder: { rx: -86, ry: -8, rz: -14 },
-      rElbow: { rx: -10, ry: 10 },
-      rHand: { rx: 8, rz: -6 },
-      lShoulder: { rx: -84, ry: -10, rz: 18 },
-      lElbow: { rx: -12, ry: -10 },
-      lHand: { rx: 8, rz: 6 },
-      lHip: { rx: -40, ry: 16, rz: 16 },
-      lKnee: { rx: 38 },
-      lFoot: { rx: -8 },
-      rHip: { rx: 20, ry: -14, rz: -16 },
-      rKnee: { rx: 12 },
-      rFoot: { rx: 14 }
-    }
-  },
-  {
-    id: "spearThrust",
-    cat: "action",
-    name: "长枪突刺",
-    pose: {
-      pelvis: { rx: 14, ry: -48, rz: -4, ty: -0.10 },
-      spine: { rx: 10, ry: -10, rz: 4 },
-      chest: { rx: 10, ry: -14, rz: 4 },
-      head: { rx: -16, ry: 62, rz: -6 },
-      lShoulder: { rx: -72, ry: 18, rz: 28 },
-      lElbow: { rx: -22, ry: -26 },
-      lHand: { rx: 14 },
-      rShoulder: { rx: 28, ry: -24, rz: -46 },
-      rElbow: { rx: -94, ry: 34 },
-      rHand: { rx: 12 },
-      lHip: { rx: -54, ry: 24, rz: 22 },
-      lKnee: { rx: 52 },
-      lFoot: { rx: -12 },
-      rHip: { rx: 16, ry: -14, rz: -14 },
-      rKnee: { rx: 10 },
-      rFoot: { rx: 18 }
-    }
-  },
-  {
-    id: "greatSword",
-    cat: "action",
-    name: "扛剑肩担",
-    pose: {
-      pelvis: { rx: -6, ry: -20, rz: 6, ty: 0.00 },
-      spine: { rx: -6, ry: 10, rz: -6 },
-      chest: { rx: -6, ry: 12, rz: -6 },
-      head: { rx: 8, ry: -6, rz: 4 },
-      rShoulder: { rx: -52, ry: 8, rz: -24 },
-      rElbow: { rx: -132, ry: -12 },
-      rHand: { rx: -12, rz: -8 },
-      lShoulder: { rx: 6, ry: 18, rz: 24 },
-      lElbow: { rx: -36, ry: -24 },
-      lHand: { rx: 8 },
-      lHip: { rx: -18, ry: 16, rz: 18 },
-      lKnee: { rx: 18 },
-      lFoot: { rx: -4 },
-      rHip: { rx: 12, ry: -14, rz: -16 },
-      rKnee: { rx: 8 },
-      rFoot: { rx: 4 }
-    }
-  },
-  {
-    id: "balletArabesque",
-    cat: "action",
-    name: "芭蕾单足",
-    pose: {
-      pelvis: { rx: 22, ry: -16, rz: -6, ty: 0.05 },
-      spine: { rx: -12, ry: 8, rz: 4 },
-      chest: { rx: -14, ry: 10, rz: 4 },
-      head: { rx: -8, ry: 4, rz: -6 },
-      lShoulder: { rx: -114, ry: -10, rz: 16 },
-      lElbow: { rx: -18, ry: 14 },
-      lHand: { rx: -18, rz: -8 },
-      rShoulder: { rx: 38, ry: -12, rz: -42 },
-      rElbow: { rx: -20, ry: 14 },
-      rHand: { rx: -16, rz: 10 },
-      lHip: { rx: -22, ry: 16, rz: 6 },
-      lKnee: { rx: 6 },
-      lFoot: { rx: 18 },
-      rHip: { rx: 54, ry: -24, rz: -16 },
-      rKnee: { rx: 12 },
-      rFoot: { rx: 56 }
-    }
-  },
-  {
-    id: "sprintStart",
-    cat: "action",
-    name: "起跑蓄势",
-    pose: {
-      pelvis: { rx: 58, ry: -6, rz: 0, ty: -0.18 },
-      spine: { rx: 14, ry: 4, rz: 0 },
-      chest: { rx: 10, ry: 4, rz: 0 },
-      head: { rx: -46, ry: 0, rz: 0 },
-      lShoulder: { rx: -86, ry: 6, rz: 10 },
-      lElbow: { rx: -6, ry: -8 },
-      lHand: { rx: -68 },
-      rShoulder: { rx: -84, ry: -6, rz: -10 },
-      rElbow: { rx: -8, ry: 8 },
-      rHand: { rx: -68 },
-      lHip: { rx: -110, ry: 6, rz: 10 },
-      lKnee: { rx: 98 },
-      lFoot: { rx: 12 },
-      rHip: { rx: -58, ry: -6, rz: -10 },
-      rKnee: { rx: 84 },
-      rFoot: { rx: 28 }
-    }
-  },
-  {
-    id: "airFall",
-    cat: "action",
-    name: "失重坠落",
-    pose: {
-      pelvis: { rx: -48, ry: 16, rz: -14, ty: 0.24 },
-      spine: { rx: 10, ry: -10, rz: 10 },
-      chest: { rx: 12, ry: -12, rz: 8 },
-      head: { rx: 22, ry: 10, rz: -10 },
-      lShoulder: { rx: -126, ry: -12, rz: 42 },
-      lElbow: { rx: -32, ry: 16 },
-      lHand: { rx: -18 },
-      rShoulder: { rx: -94, ry: 16, rz: -46 },
-      rElbow: { rx: -58, ry: -18 },
-      rHand: { rx: -12 },
-      lHip: { rx: -44, ry: 12, rz: 16 },
-      lKnee: { rx: 78 },
-      lFoot: { rx: 26 },
-      rHip: { rx: -12, ry: -12, rz: -14 },
-      rKnee: { rx: 36 },
-      rFoot: { rx: 48 }
-    }
-  },
-  {
-    id: "throwPitch",
-    cat: "action",
-    name: "全力投掷",
-    pose: {
-      pelvis: { rx: 8, ry: -32, rz: 8, ty: -0.07 },
-      spine: { rx: -6, ry: -18, rz: -6 },
-      chest: { rx: -8, ry: -24, rz: -8 },
-      head: { rx: 4, ry: 64, rz: 6 },
-      rShoulder: { rx: -28, ry: 42, rz: -104 },
-      rElbow: { rx: -98, ry: 22 },
-      rHand: { rx: -28 },
-      lShoulder: { rx: -68, ry: -14, rz: 58 },
-      lElbow: { rx: -26, ry: 16 },
-      lHand: { rx: -8 },
-      lHip: { rx: -38, ry: 18, rz: 18 },
-      lKnee: { rx: 36 },
-      lFoot: { rx: -6 },
-      rHip: { rx: 22, ry: -16, rz: -16 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 16 }
-    }
-  },
-  {
-    id: "wallJump",
-    cat: "action",
-    name: "飞跃跨栏",
-    pose: {
-      pelvis: { rx: 14, ry: -24, rz: 14, ty: 0.22 },
-      spine: { rx: 12, ry: 12, rz: -10 },
-      chest: { rx: 10, ry: 14, rz: -8 },
-      head: { rx: -16, ry: 8, rz: -6 },
-      lShoulder: { rx: -12, ry: 12, rz: 46 },
-      lElbow: { rx: -16, ry: -14 },
-      lHand: { rx: -58 },
-      rShoulder: { rx: -116, ry: -16, rz: -42 },
-      rElbow: { rx: -48, ry: 18 },
-      rHand: { rx: -10 },
-      lHip: { rx: -86, ry: 22, rz: 28 },
-      lKnee: { rx: 98 },
-      lFoot: { rx: -18 },
-      rHip: { rx: 18, ry: -12, rz: -24 },
-      rKnee: { rx: 72 },
-      rFoot: { rx: 46 }
-    }
-  },
-  {
-    id: "legCrossSit",
-    cat: "floor",
-    name: "翘腿优雅坐",
-    pose: {
-      pelvis: { rx: -10, ry: -8, rz: 3, ty: -0.42 },
-      spine: { rx: 10, ry: 6, rz: -3 },
-      chest: { rx: 6, ry: 6, rz: -2 },
-      head: { rx: -2, ry: -4, rz: 6 },
-      lShoulder: { rx: -26, ry: -12, rz: 14 },
-      lElbow: { rx: -66, ry: 22 },
-      lHand: { rx: 16 },
-      rShoulder: { rx: -18, ry: -14, rz: -16 },
-      rElbow: { rx: -58, ry: 26 },
-      rHand: { rx: 14 },
-      lHip: { rx: -80, ry: 2, rz: -8 },
-      lKnee: { rx: 94 },
-      lFoot: { rx: 8 },
-      rHip: { rx: -108, ry: -24, rz: 20 },
-      rKnee: { rx: 78 },
-      rFoot: { rx: 28 }
-    }
-  },
-  {
-    id: "wSit",
-    cat: "floor",
-    name: "鸭子坐姿",
-    pose: {
-      pelvis: { rx: -8, ry: 0, rz: 0, ty: -0.72 },
-      spine: { rx: 8, ry: 0, rz: 0 },
-      chest: { rx: 6, ry: 0, rz: 0 },
-      head: { rx: 8, ry: -6, rz: 8 },
-      lShoulder: { rx: -16, ry: -10, rz: 18 },
-      lElbow: { rx: -48, ry: 16 },
-      lHand: { rx: 16 },
-      rShoulder: { rx: -16, ry: 10, rz: -18 },
-      rElbow: { rx: -48, ry: -16 },
-      rHand: { rx: 16 },
-      lHip: { rx: -75, ry: -55, rz: -5 },
-      lKnee: { rx: 146 },
-      lFoot: { rx: 60, rz: 20 },
-      rHip: { rx: -75, ry: 55, rz: 5 },
-      rKnee: { rx: 146 },
-      rFoot: { rx: 60, rz: -20 }
-    }
-  },
-  {
-    id: "sitBackLean",
-    cat: "floor",
-    name: "撑地后仰坐",
-    pose: {
-      pelvis: { rx: -28, ry: 0, rz: 0, ty: -0.80 },
-      spine: { rx: 4, ry: 0, rz: 0 },
-      chest: { rx: 2, ry: 0, rz: 0 },
-      head: { rx: 14, ry: -10, rz: 6 },
-      lShoulder: { rx: 38, ry: -8, rz: 28 },
-      lElbow: { rx: -24, ry: -10 },
-      lHand: { rx: -56 },
-      rShoulder: { rx: 38, ry: 8, rz: -28 },
-      rElbow: { rx: -24, ry: 10 },
-      rHand: { rx: -56 },
-      lHip: { rx: -118, ry: 10, rz: 12 },
-      lKnee: { rx: 112 },
-      lFoot: { rx: 10 },
-      rHip: { rx: -72, ry: -10, rz: -12 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 26 }
-    }
-  },
-  {
-    id: "deepSquat",
-    cat: "floor",
-    name: "亚洲深蹲",
-    pose: {
-      pelvis: { rx: 18, ry: 0, rz: 0, ty: -0.56 },
-      spine: { rx: 24, ry: 0, rz: 0 },
-      chest: { rx: 18, ry: 0, rz: 0 },
-      head: { rx: -34, ry: -6, rz: 4 },
-      lShoulder: { rx: -66, ry: -14, rz: 18 },
-      lElbow: { rx: -78, ry: 16 },
-      lHand: { rx: 14 },
-      rShoulder: { rx: -66, ry: 14, rz: -18 },
-      rElbow: { rx: -78, ry: -16 },
-      rHand: { rx: 14 },
-      lHip: { rx: -126, ry: 18, rz: 20 },
-      lKnee: { rx: 140 },
-      lFoot: { rx: -34 },
-      rHip: { rx: -126, ry: -18, rz: -20 },
-      rKnee: { rx: 140 },
-      rFoot: { rx: -34 }
-    }
-  },
-  {
-    id: "lieBack",
-    cat: "floor",
-    name: "仰卧舒展",
-    pose: {
-      pelvis: { rx: -90, ry: 0, rz: 0, ty: -0.78 },
-      spine: { rx: 0, ry: 0, rz: 0 },
-      chest: { rx: 0, ry: 0, rz: 0 },
-      head: { rx: -4, ry: -14, rz: 4 },
-      lShoulder: { rx: -10, ry: 30, rz: 130 },
-      lElbow: { rx: -48, ry: 20 },
-      lHand: { rx: 6 },
-      rShoulder: { rx: 4, ry: -32, rz: -26 },
-      rElbow: { rx: -16, ry: 14 },
-      rHand: { rx: 10 },
-      lHip: { rx: -48, ry: 8, rz: 10 },
-      lKnee: { rx: 98 },
-      lFoot: { rx: 28 },
-      rHip: { rx: -4, ry: -10, rz: -10 },
-      rKnee: { rx: 10 },
-      rFoot: { rx: 24 }
-    }
-  },
-  {
-    id: "sideLie",
-    cat: "floor",
-    name: "侧卧慵懒",
-    pose: {
-      pelvis: { rx: -4, ry: 0, rz: -82, ty: -0.78 },
-      spine: { rx: 2, ry: 4, rz: 14 },
-      chest: { rx: 2, ry: 4, rz: 16 },
-      head: { rx: 4, ry: 8, rz: 18 },
-      lShoulder: { rx: -65, ry: -25, rz: 50 },
-      lElbow: { rx: -140, ry: 0 },
-      lHand: { rx: -16 },
-      rShoulder: { rx: -24, ry: 18, rz: -14 },
-      rElbow: { rx: -56, ry: -22 },
-      rHand: { rx: 10 },
-      lHip: { rx: -14, ry: 6, rz: -8 },
-      lKnee: { rx: 24 },
-      lFoot: { rx: 20 },
-      rHip: { rx: -56, ry: -12, rz: -4 },
-      rKnee: { rx: 86 },
-      rFoot: { rx: 28 }
-    }
-  },
-  {
-    id: "allFours",
-    cat: "floor",
-    name: "四肢撑地",
-    pose: {
-      pelvis: { rx: 66, ry: 0, rz: 0, ty: -0.43 },
-      spine: { rx: 14, ry: 0, rz: 0 },
-      chest: { rx: 12, ry: 0, rz: 0 },
-      head: { rx: -48, ry: 0, rz: 0 },
-      lShoulder: { rx: -86, ry: 4, rz: 8 },
-      lElbow: { rx: -24, ry: -6 },
-      lHand: { rx: -62 },
-      rShoulder: { rx: -86, ry: -4, rz: -8 },
-      rElbow: { rx: -24, ry: 6 },
-      rHand: { rx: -62 },
-      lHip: { rx: -66, ry: 4, rz: 8 },
-      lKnee: { rx: 94 },
-      lFoot: { rx: 65 },
-      rHip: { rx: -66, ry: -4, rz: -8 },
-      rKnee: { rx: 94 },
-      rFoot: { rx: 65 }
-    }
-  },
-  // ---- Expanded 20 Illustration & Expressive Anime Poses (cat: "illust") ----
-  {
-    id: "curlFloatLook",
-    cat: "illust",
-    name: "蜷膝浮空回望",
-    pose: {
-      pelvis: { rx: -8, ry: -64, rz: -6, ty: 0.14 },
-      spine: { rx: 14, ry: 22, rz: 4 },
-      chest: { rx: 10, ry: 28, rz: 4 },
-      head: { rx: -14, ry: 46, rz: -8 },
-      lShoulder: { rx: -12, ry: 10, rz: 22, shrug: 6 },
-      lElbow: { rx: -92, ry: -22 },
-      lHand: { rx: 8, rz: 14 },
-      rShoulder: { rx: -46, ry: 8, rz: -20, shrug: 4 },
-      rElbow: { rx: -68, ry: 14 },
-      rHand: { rx: -8, rz: 10 },
-      lHip: { rx: -114, ry: 14, rz: 14 },
-      lKnee: { rx: 126 },
-      lFoot: { rx: 46, rz: -8 },
-      rHip: { rx: -86, ry: -10, rz: -10 },
-      rKnee: { rx: 116 },
-      rFoot: { rx: 58, rz: 6 }
-    }
-  },
-  {
-    id: "fetalCurl",
-    cat: "illust",
-    name: "胎姿侧蜷",
-    pose: {
-      pelvis: { rx: -6, ry: -18, rz: -84, ty: -0.68 },
-      spine: { rx: 18, ry: 4, rz: 4 },
-      chest: { rx: 14, ry: 6, rz: 4 },
-      head: { rx: 14, ry: 10, rz: 6 },
-      rShoulder: { rx: -58, ry: 22, rz: -20, shrug: 4 },
-      rElbow: { rx: -96, ry: -18 },
-      rHand: { rx: 10, rz: -12 },
-      lShoulder: { rx: -48, ry: -26, rz: 18, shrug: 6 },
-      lElbow: { rx: -90, ry: 22 },
-      lHand: { rx: 12, rz: 14 },
-      rHip: { rx: -90, ry: -8, rz: -10 },
-      rKnee: { rx: 118 },
-      rFoot: { rx: 46, rz: 6 },
-      lHip: { rx: -108, ry: 10, rz: 8 },
-      lKnee: { rx: 128 },
-      lFoot: { rx: 40, rz: -8 }
-    }
-  },
-  {
-    id: "zeroGDrift",
-    cat: "illust",
-    name: "失重仰漂",
-    pose: {
-      pelvis: { rx: -58, ry: 16, rz: -12, ty: 0.24 },
-      spine: { rx: -18, ry: -10, rz: 10 },
-      chest: { rx: -18, ry: -14, rz: 8 },
-      head: { rx: -22, ry: 16, rz: -14 },
-      lShoulder: { rx: -118, ry: -14, rz: 58, shrug: 8 },
-      lElbow: { rx: -38, ry: 28 },
-      lHand: { rx: -14, rz: -24 },
-      rShoulder: { rx: -68, ry: 22, rz: -64, shrug: 6 },
-      rElbow: { rx: -54, ry: -34 },
-      rHand: { rx: -10, rz: 22 },
-      lHip: { rx: -48, ry: 18, rz: 16 },
-      lKnee: { rx: 92 },
-      lFoot: { rx: 56, rz: -8 },
-      rHip: { rx: 14, ry: -14, rz: -12 },
-      rKnee: { rx: 32 },
-      rFoot: { rx: 62, rz: 6 }
-    }
-  },
-  {
-    id: "fallReach",
-    cat: "illust",
-    name: "坠落伸手",
-    pose: {
-      pelvis: { rx: -42, ry: -22, rz: 18, ty: 0.22 },
-      spine: { rx: 12, ry: 16, rz: -12 },
-      chest: { rx: 10, ry: 22, rz: -10 },
-      head: { rx: -16, ry: -14, rz: 12 },
-      rShoulder: { rx: -116, ry: -12, rz: -22, shrug: 20 },
-      rElbow: { rx: -12, ry: 42 },
-      rHand: { rx: -16, rz: -18 },
-      lShoulder: { rx: 28, ry: -24, rz: 58, shrug: 10 },
-      lElbow: { rx: -56, ry: -24 },
-      lHand: { rx: -12, rz: 16 },
-      lHip: { rx: -74, ry: 16, rz: 22 },
-      lKnee: { rx: 108 },
-      lFoot: { rx: 46 },
-      rHip: { rx: -18, ry: -18, rz: -16 },
-      rKnee: { rx: 48 },
-      rFoot: { rx: 54 }
-    }
-  },
-  {
-    id: "upsideHover",
-    cat: "illust",
-    name: "倒悬失重",
-    pose: {
-      pelvis: { rx: -146, ry: 18, rz: 26, ty: 0.32 },
-      spine: { rx: -14, ry: -14, rz: -12 },
-      chest: { rx: -16, ry: -18, rz: -10 },
-      head: { rx: -20, ry: 28, rz: 18 },
-      lShoulder: { rx: -136, ry: -18, rz: 36, shrug: 12 },
-      lElbow: { rx: -44, ry: 24 },
-      lHand: { rx: -14, rz: -20 },
-      rShoulder: { rx: -62, ry: 28, rz: -52, shrug: 8 },
-      rElbow: { rx: -88, ry: -28 },
-      rHand: { rx: 10, rz: 22 },
-      lHip: { rx: -64, ry: 16, rz: 18 },
-      lKnee: { rx: 118 },
-      lFoot: { rx: 58 },
-      rHip: { rx: 12, ry: -12, rz: -14 },
-      rKnee: { rx: 38 },
-      rFoot: { rx: 62 }
-    }
-  },
-  {
-    id: "startledBack",
-    cat: "illust",
-    name: "受惊跌坐",
-    pose: {
-      pelvis: { rx: -28, ry: 18, rz: -10, ty: -0.76 },
-      spine: { rx: 14, ry: -12, rz: 10 },
-      chest: { rx: 14, ry: -16, rz: 8 },
-      head: { rx: -18, ry: 12, rz: -12 },
-      lShoulder: { rx: 42, ry: -12, rz: 28, shrug: 14 },
-      lElbow: { rx: -14, ry: -68 },
-      lHand: { rx: -10, rz: -58 },
-      rShoulder: { rx: -58, ry: 34, rz: -18, shrug: 24 },
-      rElbow: { rx: -104, ry: -26 },
-      rHand: { rx: -12, rz: -24 },
-      rHip: { rx: -124, ry: -16, rz: -22 },
-      rKnee: { rx: 114 },
-      rFoot: { rx: 10, rz: 8 },
-      lHip: { rx: -94, ry: 24, rz: 18 },
-      lKnee: { rx: 86 },
-      lFoot: { rx: 22, rz: -12 }
-    }
-  },
-  {
-    id: "shyTuck",
-    cat: "illust",
-    name: "缩肩内八",
-    pose: {
-      pelvis: { rx: 6, ry: -14, rz: 6, ty: -0.04 },
-      spine: { rx: 8, ry: 8, rz: -6 },
-      chest: { rx: 8, ry: 10, rz: -4 },
-      head: { rx: 14, ry: -10, rz: 12 },
-      lShoulder: { rx: -24, ry: -30, rz: 12, shrug: 10 },
-      lElbow: { rx: -98, ry: 26 },
-      lHand: { rx: 8, rz: 16 },
-      rShoulder: { rx: -26, ry: 32, rz: -12, shrug: 10 },
-      rElbow: { rx: -102, ry: -26 },
-      rHand: { rx: 8, rz: -16 },
-      lHip: { rx: -10, ry: -26, rz: 4 },
-      lKnee: { rx: 18 },
-      lFoot: { rx: 0, rz: 12 },
-      rHip: { rx: -6, ry: 24, rz: -4 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 4, rz: -12 }
-    }
-  },
-  {
-    id: "kneelLookUp",
-    cat: "illust",
-    name: "跪坐仰视",
-    pose: {
-      pelvis: { rx: 14, ry: -10, rz: 4, ty: -0.56 },
-      spine: { rx: -8, ry: 8, rz: -4 },
-      chest: { rx: -10, ry: 10, rz: -3 },
-      head: { rx: -30, ry: -8, rz: 12 },
-      lShoulder: { rx: -18, ry: -18, rz: 12, shrug: 10 },
-      lElbow: { rx: -48, ry: 22 },
-      lHand: { rx: 8, rz: 14 },
-      rShoulder: { rx: -26, ry: 24, rz: -14, shrug: 12 },
-      rElbow: { rx: -72, ry: -28 },
-      rHand: { rx: 12, rz: -16 },
-      lHip: { rx: -64, ry: -12, rz: 8 },
-      lKnee: { rx: 150 },
-      lFoot: { rx: 66, rz: 8 },
-      rHip: { rx: -64, ry: 12, rz: -8 },
-      rKnee: { rx: 150 },
-      rFoot: { rx: 66, rz: -8 }
-    }
-  },
-  {
-    id: "sideTwistSit",
-    cat: "illust",
-    name: "拧腰侧坐回眸",
-    pose: {
-      pelvis: { rx: -10, ry: 36, rz: -16, ty: -0.74 },
-      spine: { rx: 4, ry: -26, rz: 14 },
-      chest: { rx: -4, ry: -34, rz: 10 },
-      head: { rx: 6, ry: -32, rz: -14 },
-      lShoulder: { rx: 28, ry: 10, rz: 30, shrug: 4 },
-      lElbow: { rx: -12, ry: -68 },
-      lHand: { rx: -8, rz: -56 },
-      rShoulder: { rx: -42, ry: 24, rz: -18, shrug: 6 },
-      rElbow: { rx: -78, ry: -24 },
-      rHand: { rx: 10, rz: -16 },
-      lHip: { rx: -116, ry: 44, rz: 36 },
-      lKnee: { rx: 122 },
-      lFoot: { rx: 24, rz: -18 },
-      rHip: { rx: -66, ry: 48, rz: -6 },
-      rKnee: { rx: 132 },
-      rFoot: { rx: 56, rz: -12 }
-    }
-  },
-  {
-    id: "proneLookBack",
-    cat: "illust",
-    name: "伏卧大回眸",
-    pose: {
-      pelvis: { rx: 86, ry: -18, rz: 10, ty: -0.78 },
-      spine: { rx: -24, ry: 24, rz: -12 },
-      chest: { rx: -28, ry: 36, rz: -12 },
-      head: { rx: -26, ry: 46, rz: 14 },
-      lShoulder: { rx: -62, ry: -18, rz: 24, shrug: 12 },
-      lElbow: { rx: -86, ry: -54 },
-      lHand: { rx: -8, rz: -44 },
-      rShoulder: { rx: -74, ry: 26, rz: -22, shrug: 8 },
-      rElbow: { rx: -116, ry: 38 },
-      rHand: { rx: 12, rz: 18 },
-      lHip: { rx: 12, ry: 10, rz: 12 },
-      lKnee: { rx: 112 },
-      lFoot: { rx: 54 },
-      rHip: { rx: 6, ry: -12, rz: -10 },
-      rKnee: { rx: 62 },
-      rFoot: { rx: 48 }
-    }
-  },
-  {
-    id: "wallCurlSit",
-    cat: "illust",
-    name: "靠墙蜷坐",
-    pose: {
-      pelvis: { rx: -20, ry: -14, rz: 6, ty: -0.78 },
-      spine: { rx: 18, ry: 10, rz: -6 },
-      chest: { rx: 14, ry: 12, rz: -4 },
-      head: { rx: 14, ry: -14, rz: 14 },
-      lShoulder: { rx: -58, ry: -14, rz: 16, shrug: 10 },
-      lElbow: { rx: -96, ry: -34 },
-      lHand: { rx: 12, rz: 20 },
-      rShoulder: { rx: 14, ry: -12, rz: -26, shrug: -4 },
-      rElbow: { rx: -24, ry: 42 },
-      rHand: { rx: -8, rz: 24 },
-      lHip: { rx: -136, ry: 14, rz: 16 },
-      lKnee: { rx: 128 },
-      lFoot: { rx: 12 },
-      rHip: { rx: -84, ry: -16, rz: -18 },
-      rKnee: { rx: 28 },
-      rFoot: { rx: 24, rz: 10 }
-    }
-  },
-  {
-    id: "slumpLounge",
-    cat: "illust",
-    name: "颓废瘫坐",
-    pose: {
-      pelvis: { rx: -44, ry: 10, rz: -6, ty: -0.79 },
-      spine: { rx: 22, ry: -8, rz: 6 },
-      chest: { rx: 18, ry: -8, rz: 4 },
-      head: { rx: 22, ry: 12, rz: -12 },
-      lShoulder: { rx: 32, ry: 16, rz: 34, shrug: 14 },
-      lElbow: { rx: -42, ry: -24 },
-      lHand: { rx: 10, rz: -22 },
-      rShoulder: { rx: -28, ry: -16, rz: -22, shrug: 8 },
-      rElbow: { rx: -52, ry: 28 },
-      rHand: { rx: 14, rz: 14 },
-      lHip: { rx: -88, ry: 26, rz: 26 },
-      lKnee: { rx: 78 },
-      lFoot: { rx: 20, rz: -10 },
-      rHip: { rx: -66, ry: -22, rz: -22 },
-      rKnee: { rx: 24 },
-      rFoot: { rx: 30, rz: 12 }
-    }
-  },
-  {
-    id: "highAngleSit",
-    cat: "illust",
-    name: "俯视仰望坐",
-    pose: {
-      pelvis: { rx: -10, ry: -10, rz: 6, ty: -0.78 },
-      spine: { rx: 12, ry: 8, rz: -6 },
-      chest: { rx: 6, ry: 10, rz: -4 },
-      head: { rx: -34, ry: -6, rz: 10 },
-      lShoulder: { rx: -56, ry: -22, rz: 18, shrug: 12 },
-      lElbow: { rx: -76, ry: -28 },
-      lHand: { rx: 10, rz: -24 },
-      rShoulder: { rx: -48, ry: 24, rz: -24, shrug: 10 },
-      rElbow: { rx: -68, ry: 32 },
-      rHand: { rx: 10, rz: 24 },
-      lHip: { rx: -136, ry: 20, rz: 24 },
-      lKnee: { rx: 126 },
-      lFoot: { rx: 10, rz: -8 },
-      rHip: { rx: -122, ry: -24, rz: -26 },
-      rKnee: { rx: 120 },
-      rFoot: { rx: 14, rz: 10 }
-    }
-  },
-  {
-    id: "leanInClose",
-    cat: "illust",
-    name: "俯身逼近",
-    pose: {
-      pelvis: { rx: 24, ry: -12, rz: 6, ty: -0.06 },
-      spine: { rx: 18, ry: 10, rz: -6 },
-      chest: { rx: 14, ry: 12, rz: -6 },
-      head: { rx: -32, ry: -10, rz: 10 },
-      lShoulder: { rx: 28, ry: -18, rz: 24, shrug: 2 },
-      lElbow: { rx: -58, ry: 34 },
-      lHand: { rx: 12 },
-      rShoulder: { rx: 28, ry: 18, rz: -24, shrug: 2 },
-      rElbow: { rx: -58, ry: -34 },
-      rHand: { rx: 12 },
-      lHip: { rx: -30, ry: 10, rz: 8 },
-      lKnee: { rx: 16 },
-      lFoot: { rx: -8 },
-      rHip: { rx: -18, ry: -10, rz: -8 },
-      rKnee: { rx: 10 },
-      rFoot: { rx: 6 }
-    }
-  },
-  {
-    id: "reachCamera",
-    cat: "illust",
-    name: "伸手邀约",
-    pose: {
-      pelvis: { rx: 4, ry: -28, rz: 6, ty: -0.04 },
-      spine: { rx: 6, ry: 14, rz: -6 },
-      chest: { rx: 6, ry: 22, rz: -4 },
-      head: { rx: -4, ry: -8, rz: 10 },
-      rShoulder: { rx: -96, ry: -16, rz: -12, shrug: 12 },
-      rElbow: { rx: -10, ry: -58 },
-      rHand: { rx: -6, rz: -26 },
-      lShoulder: { rx: 16, ry: 14, rz: 24, shrug: -4 },
-      lElbow: { rx: -44, ry: -20 },
-      lHand: { rx: 10 },
-      lHip: { rx: -22, ry: 14, rz: 12 },
-      lKnee: { rx: 24 },
-      lFoot: { rx: -4 },
-      rHip: { rx: 16, ry: -12, rz: -10 },
-      rKnee: { rx: 14 },
-      rFoot: { rx: 18 }
-    }
-  },
-  {
-    id: "ledgeDangle",
-    cat: "illust",
-    name: "高台晃腿",
-    pose: {
-      pelvis: { rx: -14, ry: -8, rz: 4, ty: 0.14 },
-      spine: { rx: 12, ry: 8, rz: -4 },
-      chest: { rx: 8, ry: 10, rz: -3 },
-      head: { rx: 8, ry: -12, rz: 10 },
-      lShoulder: { rx: 18, ry: 6, rz: 24, shrug: 12 },
-      lElbow: { rx: -12, ry: -72 },
-      lHand: { rx: -8, rz: -54 },
-      rShoulder: { rx: 16, ry: -6, rz: -24, shrug: 12 },
-      rElbow: { rx: -12, ry: 72 },
-      rHand: { rx: -8, rz: 54 },
-      lHip: { rx: -74, ry: 10, rz: 8 },
-      lKnee: { rx: 32 },
-      lFoot: { rx: 46 },
-      rHip: { rx: -92, ry: -8, rz: -8 },
-      rKnee: { rx: 106 },
-      rFoot: { rx: 38 }
-    }
-  },
-  {
-    id: "allFoursLook",
-    cat: "illust",
-    name: "跪趴回眸",
-    pose: {
-      pelvis: { rx: 56, ry: -20, rz: 10, ty: -0.44 },
-      spine: { rx: -16, ry: 18, rz: -10 },
-      chest: { rx: -12, ry: 28, rz: -10 },
-      head: { rx: -32, ry: 42, rz: 16 },
-      lShoulder: { rx: -74, ry: 8, rz: 14, shrug: 8 },
-      lElbow: { rx: -18, ry: -76 },
-      lHand: { rx: -6, rz: -58 },
-      rShoulder: { rx: -84, ry: -12, rz: -12, shrug: 6 },
-      rElbow: { rx: -28, ry: 76 },
-      rHand: { rx: -6, rz: 58 },
-      lHip: { rx: -58, ry: 8, rz: 10 },
-      lKnee: { rx: 100 },
-      lFoot: { rx: 64 },
-      rHip: { rx: -66, ry: -8, rz: -12 },
-      rKnee: { rx: 106 },
-      rFoot: { rx: 66 }
-    }
-  },
-  {
-    id: "sideArchLie",
-    cat: "illust",
-    name: "侧卧反弓",
-    pose: {
-      pelvis: { rx: -12, ry: 16, rz: -86, ty: -0.76 },
-      spine: { rx: -12, ry: -16, rz: 16 },
-      chest: { rx: -14, ry: -20, rz: 14 },
-      head: { rx: 6, ry: 22, rz: 18 },
-      lShoulder: { rx: -144, ry: -18, rz: 34, shrug: 10 },
-      lElbow: { rx: -62, ry: 24 },
-      lHand: { rx: -10, rz: -16 },
-      rShoulder: { rx: -38, ry: 24, rz: -20, shrug: 4 },
-      rElbow: { rx: -64, ry: -32 },
-      rHand: { rx: 12, rz: -18 },
-      lHip: { rx: -8, ry: 12, rz: -10 },
-      lKnee: { rx: 28 },
-      lFoot: { rx: 52 },
-      rHip: { rx: -68, ry: -16, rz: -6 },
-      rKnee: { rx: 106 },
-      rFoot: { rx: 56 }
-    }
-  },
-  {
-    id: "twirlSkirt",
-    cat: "illust",
-    name: "旋转回眸",
-    pose: {
-      pelvis: { rx: -4, ry: 108, rz: -8, ty: 0.02 },
-      spine: { rx: -6, ry: 26, rz: 8 },
-      chest: { rx: -8, ry: 36, rz: 8 },
-      head: { rx: 4, ry: 52, rz: -14 },
-      lShoulder: { rx: -42, ry: 18, rz: 66, shrug: 4 },
-      lElbow: { rx: -32, ry: -26 },
-      lHand: { rx: -14, rz: -20 },
-      rShoulder: { rx: -74, ry: -18, rz: -48, shrug: 6 },
-      rElbow: { rx: -48, ry: 28 },
-      rHand: { rx: -12, rz: 18 },
-      lHip: { rx: 8, ry: 14, rz: 6 },
-      lKnee: { rx: 8 },
-      lFoot: { rx: 32 },
-      rHip: { rx: -36, ry: -14, rz: -12 },
-      rKnee: { rx: 72 },
-      rFoot: { rx: 54 }
-    }
-  },
-  {
-    id: "runLookBack",
-    cat: "illust",
-    name: "奔跑回头",
-    pose: {
-      pelvis: { rx: 14, ry: 122, rz: -6, ty: -0.06 },
-      spine: { rx: 8, ry: 24, rz: 6 },
-      chest: { rx: 6, ry: 34, rz: 6 },
-      head: { rx: -6, ry: 54, rz: -10 },
-      rShoulder: { rx: 58, ry: -16, rz: -26, shrug: 6 },
-      rElbow: { rx: -18, ry: 42 },
-      rHand: { rx: -12, rz: 20 },
-      lShoulder: { rx: -56, ry: 18, rz: 18, shrug: 4 },
-      lElbow: { rx: -84, ry: -28 },
-      lHand: { rx: 8 },
-      lHip: { rx: -58, ry: 8, rz: 8 },
-      lKnee: { rx: 46 },
-      lFoot: { rx: -8 },
-      rHip: { rx: 36, ry: -8, rz: -8 },
-      rKnee: { rx: 66 },
-      rFoot: { rx: 36 }
-    }
-  },
-  // ---- Expanded 10 Conservatory-Accurate Instrument Poses (cat: "music") ----
-  {
-    id: "erhuPlay",
-    cat: "music",
-    name: "拉二胡",
-    pose: {
-      pelvis: { rx: 4, ry: 0, rz: 0, ty: -0.38 },
-      spine: { rx: 2, ry: 2, rz: 0 },
-      chest: { rx: 0, ry: 4, rz: 0 },
-      head: { rx: 6, ry: 6, rz: -4 },
-      lShoulder: { rx: -28, ry: -22, rz: 20, shrug: -8 },
-      lElbow: { rx: -106, ry: 14 },
-      lHand: { rx: -6, rz: 8 },
-      rShoulder: { rx: -4, ry: 16, rz: -24, shrug: -8 },
-      rElbow: { rx: -74, ry: -68 },
-      rHand: { rx: 6, rz: -14 },
-      lHip: { rx: -92, ry: 8, rz: 10 },
-      lKnee: { rx: 90 },
-      lFoot: { rx: 0, rz: -4 },
-      rHip: { rx: -90, ry: -10, rz: -12 },
-      rKnee: { rx: 88 },
-      rFoot: { rx: 0, rz: 4 }
-    }
-  },
-  {
-    id: "pianoPlay",
-    cat: "music",
-    name: "弹钢琴",
-    pose: {
-      pelvis: { rx: 6, ry: 0, rz: 0, ty: -0.37 },
-      spine: { rx: 4, ry: 0, rz: 0 },
-      chest: { rx: 2, ry: 0, rz: 0 },
-      head: { rx: 20, ry: -2, rz: 2 },
-      lShoulder: { rx: -22, ry: -2, rz: 8, shrug: -8 },
-      lElbow: { rx: -78, ry: -88 },
-      lHand: { rx: 0, rz: -8 },
-      rShoulder: { rx: -22, ry: 2, rz: -8, shrug: -8 },
-      rElbow: { rx: -78, ry: 88 },
-      rHand: { rx: 0, rz: 8 },
-      lHip: { rx: -92, ry: 6, rz: 10 },
-      lKnee: { rx: 90 },
-      lFoot: { rx: 0 },
-      rHip: { rx: -90, ry: -6, rz: -10 },
-      rKnee: { rx: 82 },
-      rFoot: { rx: -12 }
-    }
-  },
-  {
-    id: "violinPlay",
-    cat: "music",
-    name: "拉小提琴",
-    pose: {
-      pelvis: { rx: -2, ry: -14, rz: 2, ty: -0.02 },
-      spine: { rx: -2, ry: 6, rz: -2 },
-      chest: { rx: -2, ry: 8, rz: -2 },
-      head: { rx: 14, ry: 24, rz: -16 },
-      lShoulder: { rx: -68, ry: -12, rz: 6, shrug: -2 },
-      lElbow: { rx: -64, ry: 92 },
-      lHand: { rx: 0, rz: 6 },
-      rShoulder: { rx: -44, ry: 32, rz: -24, shrug: -6 },
-      rElbow: { rx: -96, ry: 72 },
-      rHand: { rx: 6, rz: 18 },
-      lHip: { rx: -8, ry: 14, rz: 10 },
-      lKnee: { rx: 8 },
-      lFoot: { rx: -2 },
-      rHip: { rx: 6, ry: -12, rz: -10 },
-      rKnee: { rx: 4 },
-      rFoot: { rx: 2 }
-    }
-  },
-  {
-    id: "guzhengPlay",
-    cat: "music",
-    name: "弹古筝",
-    pose: {
-      pelvis: { rx: 8, ry: 0, rz: 0, ty: -0.37 },
-      spine: { rx: 6, ry: 0, rz: 0 },
-      chest: { rx: 4, ry: 0, rz: 0 },
-      head: { rx: 18, ry: 6, rz: -4 },
-      lShoulder: { rx: -30, ry: -8, rz: 24, shrug: -6 },
-      lElbow: { rx: -66, ry: -84 },
-      lHand: { rx: -4, rz: -10 },
-      rShoulder: { rx: -22, ry: 14, rz: -16, shrug: -6 },
-      rElbow: { rx: -80, ry: 86 },
-      rHand: { rx: 4, rz: 10 },
-      lHip: { rx: -94, ry: 4, rz: 5 },
-      lKnee: { rx: 92 },
-      lFoot: { rx: 0 },
-      rHip: { rx: -94, ry: -4, rz: -5 },
-      rKnee: { rx: 92 },
-      rFoot: { rx: 0 }
-    }
-  },
-  {
-    id: "flutePlay",
-    cat: "music",
-    name: "吹横笛",
-    pose: {
-      pelvis: { rx: -2, ry: -24, rz: 2, ty: -0.02 },
-      spine: { rx: -2, ry: 4, rz: -2 },
-      chest: { rx: -2, ry: 4, rz: -2 },
-      head: { rx: 4, ry: 16, rz: 6 },
-      lShoulder: { rx: -95, ry: -45, rz: -25, shrug: -4 },
-      lElbow: { rx: -95, ry: 68 },
-      lHand: { rx: -8, rz: 18 },
-      rShoulder: { rx: -56, ry: -10, rz: -38, shrug: -6 },
-      rElbow: { rx: -102, ry: 42 },
-      rHand: { rx: -6, rz: 46 },
-      lHip: { rx: -4, ry: 10, rz: 8 },
-      lKnee: { rx: 6 },
-      rHip: { rx: 4, ry: -12, rz: -8 },
-      rKnee: { rx: 4 }
-    }
-  },
-  {
-    id: "pipaPlay",
-    cat: "music",
-    name: "抱琵琶",
-    pose: {
-      pelvis: { rx: 4, ry: 4, rz: 0, ty: -0.38 },
-      spine: { rx: 2, ry: -2, rz: 0 },
-      chest: { rx: 0, ry: -4, rz: 0 },
-      head: { rx: 8, ry: 14, rz: -6 },
-      lShoulder: { rx: -56, ry: -12, rz: 24, shrug: -6 },
-      lElbow: { rx: -106, ry: 56 },
-      lHand: { rx: -6, rz: 6 },
-      rShoulder: { rx: -12, ry: 36, rz: -24, shrug: -6 },
-      rElbow: { rx: -102, ry: 16 },
-      rHand: { rx: 8, rz: 14 },
-      lHip: { rx: -92, ry: 4, rz: 4 },
-      lKnee: { rx: 90 },
-      lFoot: { rx: 0 },
-      rHip: { rx: -92, ry: -4, rz: -4 },
-      rKnee: { rx: 90 },
-      rFoot: { rx: 0 }
-    }
-  },
-  {
-    id: "guitarPlay",
-    cat: "music",
-    name: "弹吉他",
-    pose: {
-      pelvis: { rx: 8, ry: 6, rz: 0, ty: -0.37 },
-      spine: { rx: 6, ry: -4, rz: 0 },
-      chest: { rx: 6, ry: -4, rz: 0 },
-      head: { rx: 20, ry: 18, rz: -8 },
-      lShoulder: { rx: -34, ry: 10, rz: 36, shrug: -6 },
-      lElbow: { rx: -92, ry: 82 },
-      lHand: { rx: 0, rz: 8 },
-      rShoulder: { rx: -14, ry: 40, rz: -30, shrug: -4 },
-      rElbow: { rx: -98, ry: 22 },
-      rHand: { rx: 8, rz: 14 },
-      lHip: { rx: -92, ry: 10, rz: 12 },
-      lKnee: { rx: 90 },
-      lFoot: { rx: 0 },
-      rHip: { rx: -90, ry: -8, rz: -10 },
-      rKnee: { rx: 88 },
-      rFoot: { rx: 0 }
-    }
-  },
-  {
-    id: "celloPlay",
-    cat: "music",
-    name: "拉大提琴",
-    pose: {
-      pelvis: { rx: 8, ry: 0, rz: 0, ty: -0.32 },
-      spine: { rx: 6, ry: 0, rz: 0 },
-      chest: { rx: 4, ry: 2, rz: 0 },
-      head: { rx: 12, ry: 10, rz: -8 },
-      lShoulder: { rx: -52, ry: -26, rz: 52, shrug: -6 },
-      lElbow: { rx: -126, ry: 24 },
-      lHand: { rx: -6, rz: 14 },
-      rShoulder: { rx: -32, ry: 16, rz: -36, shrug: -6 },
-      rElbow: { rx: -78, ry: 64 },
-      rHand: { rx: 6, rz: 14 },
-      lHip: { rx: -90, ry: 18, rz: 26 },
-      lKnee: { rx: 86 },
-      lFoot: { rx: 0, rz: -8 },
-      rHip: { rx: -88, ry: -18, rz: -26 },
-      rKnee: { rx: 84 },
-      rFoot: { rx: 0, rz: 8 }
-    }
-  },
-  {
-    id: "electricGuitar",
-    cat: "music",
-    name: "摇滚电吉他",
-    pose: {
-      pelvis: { rx: 6, ry: -22, rz: 6, ty: -0.08 },
-      spine: { rx: 8, ry: 12, rz: -6 },
-      chest: { rx: 6, ry: 14, rz: -6 },
-      head: { rx: 14, ry: 14, rz: -10 },
-      lShoulder: { rx: -36, ry: 18, rz: 44, shrug: 4 },
-      lElbow: { rx: -78, ry: 84 },
-      lHand: { rx: 0, rz: 8 },
-      rShoulder: { rx: -10, ry: 34, rz: -26, shrug: -2 },
-      rElbow: { rx: -78, ry: 28 },
-      rHand: { rx: 10, rz: 12 },
-      lHip: { rx: -30, ry: 16, rz: 18 },
-      lKnee: { rx: 32 },
-      lFoot: { rx: -6 },
-      rHip: { rx: 14, ry: -16, rz: -18 },
-      rKnee: { rx: 18 },
-      rFoot: { rx: 10 }
-    }
-  },
-  {
-    id: "singerMic",
-    cat: "music",
-    name: "握麦开唱",
-    pose: {
-      pelvis: { rx: -6, ry: -18, rz: 8, ty: -0.03 },
-      spine: { rx: -8, ry: 12, rz: -8 },
-      chest: { rx: -10, ry: 14, rz: -6 },
-      head: { rx: -16, ry: -6, rz: 10 },
-      rShoulder: { rx: -68, ry: 22, rz: -20, shrug: 4 },
-      rElbow: { rx: -116, ry: -26 },
-      rHand: { rx: -10, rz: 12 },
-      lShoulder: { rx: -32, ry: -12, rz: 46, shrug: 4 },
-      lElbow: { rx: -48, ry: 32 },
-      lHand: { rx: -12, rz: -18 },
-      lHip: { rx: -16, ry: 14, rz: 12 },
-      lKnee: { rx: 22 },
-      lFoot: { rx: 8 },
-      rHip: { rx: 8, ry: -10, rz: -10 },
-      rKnee: { rx: 6 },
-      rFoot: { rx: 0 }
-    }
-  }
+// 168 curated anatomical, illustration, portrait, dance & conservatory instrument pose presets.
+// Stored as a compact indexed sparse table ([id, cat, name, { jointIdx: [axes...] }]) and hydrated losslessly.
+const PACKED_POSE_PRESETS = [
+  ["stand","daily","自然站姿",{"0":[2,-8,4,0.02],"1":[-2,5,-4],"2":[-2,6,-3],"3":[3,-6,4],"4":[4,8,10],"5":[-16,-10],"6":[6,-4],"7":[-6,-10,-12],"8":[-22,12],"9":[4,4],"10":[-6,10,7],"11":[14],"12":[-4,-4],"13":[4,-6,-3],"14":[4],"15":[0,3]}],
+  ["apose","daily","基准 A 姿",{"4":[0,0,24],"5":[-8],"7":[0,0,-24],"8":[-8],"10":[0,0,5],"13":[0,0,-5]}],
+  ["hiprest","daily","叉腰立姿",{"0":[-2,-14,8,0.03],"1":[-4,8,-8],"2":[-4,10,-6],"3":[4,-10,8],"4":[52,-38,66],"5":[-100,14],"6":[18,20],"7":[-6,-8,-10],"8":[-18,10],"10":[-8,14,12],"11":[18],"12":[8],"13":[6,-4,-6],"14":[2],"15":[0,6]}],
+  ["lookback","daily","回眸转身",{"0":[4,138,-5,0.03],"1":[-4,22,4],"2":[-6,32,4],"3":[4,58,-8],"4":[8,10,14],"5":[-28,-14],"7":[-14,-16,-16],"8":[-38,18],"10":[6,6,6],"11":[8],"13":[-12,-10,-6],"14":[22],"15":[16]}],
+  ["armsCrossed","daily","抱臂站立",{"0":[-2,10,-5,0.02],"1":[-3,-6,4],"2":[-4,-6,3],"3":[4,8,-5],"4":[-14,-68,18],"5":[-102,22],"6":[8,6],"7":[-28,72,-18],"8":[-104,-18],"9":[8,-6],"10":[4,6,5],"11":[4],"13":[-8,-12,-9],"14":[14],"15":[4]}],
+  ["wave","daily","举手挥手",{"0":[0,-10,6,0.02],"1":[-3,6,-6],"2":[-4,8,-6],"3":[2,-8,10],"4":[6,14,20],"5":[-44,-24],"7":[-132,-18,-42],"8":[-54,32],"9":[-10,12],"10":[-8,10,8],"11":[14],"12":[6],"13":[4,-6,-5],"14":[3]}],
+  ["think","daily","托腮思考",{"0":[2,-8,4,0.02],"1":[4,4,-3],"2":[4,6,-3],"3":[14,-6,-8],"4":[-24,-66,16],"5":[-94,18],"6":[6,-8],"7":[-48,22,-12],"8":[-116,-14],"9":[-16,14],"10":[-6,10,7],"11":[12],"13":[4,-6,-4],"14":[4]}],
+  ["stretch","daily","伸懒腰",{"0":[-8,0,2,0.01],"1":[-10,0,-3],"2":[-14,4,-4],"3":[-16,-4,6],"4":[-158,10,26],"5":[-24,-12],"6":[-18],"7":[-154,-10,-28],"8":[-26,12],"9":[-18],"10":[4,8,9],"11":[4],"13":[-4,-8,-9],"14":[6]}],
+  ["bow","daily","鞠躬致意",{"0":[38],"1":[14],"2":[8],"3":[10],"4":[-22,-14,6],"5":[-16,12],"6":[8,6],"7":[-22,14,-6],"8":[-16,-12],"9":[8,-6],"10":[-36,0,4],"11":[6],"12":[-4],"13":[-36,0,-4],"14":[6],"15":[-4]}],
+  ["walk","action","行走动态",{"0":[4,-10,-3,-0.04],"1":[4,8,3],"2":[4,10,2],"3":[-4,-8,-2],"4":[-32,6,8],"5":[-38,-15],"7":[28,-8,-8],"8":[-20,10],"10":[24,4,3],"11":[26],"12":[18],"13":[-32,-4,-3],"14":[12],"15":[-10]}],
+  ["run","action","奔跑冲刺",{"0":[16,-14,-4,-0.15],"1":[12,12,4],"2":[10,16,3],"3":[-18,-14,-2],"4":[-58,15,14],"5":[-96,-35],"7":[46,-12,-12],"8":[-82,25],"10":[38,4,4],"11":[72],"12":[28],"13":[-66,-6,-4],"14":[46],"15":[-12]}],
+  ["jump","action","腾跃空中",{"0":[-8,12,-6,0.22],"1":[-10,-10,6],"2":[-8,-12,6],"3":[14,10,-6],"4":[-135,10,28],"5":[-36,-18],"7":[32,-14,-38],"8":[-62,15],"10":[-74,10,12],"11":[94],"12":[40],"13":[22,-8,-10],"14":[52],"15":[48]}],
+  ["punch","action","出拳格斗",{"0":[10,18,0,-0.08],"1":[8,14,-3],"2":[6,16,-3],"3":[-8,-44,2],"4":[-48,-42,18],"5":[-116,22],"6":[10],"7":[-108,-12,-34],"8":[-8,72],"10":[-38,-8,10],"11":[32],"12":[-4],"13":[20,-18,-12],"14":[14],"15":[24]}],
+  ["sword","action","挥剑斩击",{"0":[12,-16,-4,-0.07],"1":[8,-10,4],"2":[6,-12,4],"3":[-10,34,-2],"4":[-72,-54,14],"5":[-74,-24],"6":[-12,10],"7":[-108,26,-16],"8":[-46,20],"9":[-18,-12],"10":[20,16,12],"11":[14],"12":[24],"13":[-40,-12,-12],"14":[36],"15":[-4]}],
+  ["kick","action","前高踢腿",{"0":[-14,-24,-10,0.01],"1":[-8,14,8],"2":[-6,16,6],"3":[12,-6,-4],"4":[-44,-38,18],"5":[-112,24],"7":[14,18,-30],"8":[-76,-20],"10":[6,16,8],"11":[14],"12":[-4],"13":[-112,-10,-14],"14":[12],"15":[44]}],
+  ["bowDraw","action","拉弓瞄准",{"0":[4,-64],"1":[2,-6,2],"2":[2,-8,2],"3":[0,72,-4],"4":[-8,6,88],"5":[-6,-10],"6":[0,-12],"7":[-28,26,-78],"8":[-132,-22],"9":[10,10],"10":[-10,22,22],"11":[14],"12":[-4],"13":[8,-16,-20],"14":[12],"15":[4]}],
+  ["guard","action","架势格挡",{"0":[12,-24,0,-0.01],"1":[10,10],"2":[8,12],"3":[-14,4],"4":[-68,-22,16],"5":[-106,24],"7":[-50,28,-16],"8":[-120,-24],"10":[-36,16,14],"11":[36],"12":[-4],"13":[18,-14,-14],"14":[14],"15":[20]}],
+  ["landing","action","英雄落地",{"0":[24,-18,4,-0.46],"1":[18,10,-4],"2":[16,14,-4],"3":[-32,12],"4":[48,12,40],"5":[-42,-18],"7":[-68,-10,-14],"8":[-10,12],"9":[-58],"10":[-122,14,18],"11":[104],"12":[-4],"13":[8,-12,-12],"14":[82],"15":[44]}],
+  ["sit","floor","常规坐姿",{"0":[-6,0,0,-0.42],"1":[10],"2":[8,4],"3":[-4,-6,3],"4":[-14,10,10],"5":[-50,-42],"6":[14],"7":[-18,-10,-10],"8":[-56,42],"9":[12],"10":[-88,8,8],"11":[90],"12":[8],"13":[-86,-6,-6],"14":[82],"15":[10]}],
+  ["crouch","floor","蹲姿蓄力",{"0":[24,-12,0,-0.42],"1":[22,10],"2":[16,10],"3":[-32,-8],"4":[-64,12,18],"5":[-36,-20],"6":[-45],"7":[34,-15,-26],"8":[-65,20],"10":[-116,14,18],"11":[112],"12":[-12],"13":[-22,-12,-16],"14":[104],"15":[42]}],
+  ["seiza","floor","正坐跪姿",{"0":[4,0,0,-0.61],"1":[-2],"2":[-2],"3":[4],"4":[-10,-18,12],"5":[-46,-46],"6":[16],"7":[-10,18,-12],"8":[-46,46],"9":[16],"10":[-58,4,6],"11":[146],"12":[65],"13":[-58,-4,-6],"14":[146],"15":[65]}],
+  ["crossLeg","floor","盘腿坐姿",{"0":[-10,0,0,-0.76],"1":[10],"2":[6],"3":[-2,-4,2],"4":[-12,-8,18],"5":[-48,-32],"6":[14],"7":[-12,8,-18],"8":[-48,32],"9":[14],"10":[-128,56,40],"11":[108],"12":[0,-24],"13":[-116,-68,-34],"14":[132],"15":[0,24]}],
+  ["kneelOne","floor","单膝跪地",{"0":[6,-10,0,-0.44],"1":[4,6],"2":[2,6],"3":[-4,-6],"4":[-22,-8,12],"5":[-54,-44],"7":[6,-8,-12],"8":[-26,12],"10":[-102,6,8],"11":[98],"13":[2,-4,-6],"14":[98],"15":[56]}],
+  ["recline","floor","半卧斜倚",{"0":[-36,-16,8,-0.76],"1":[16,10,-6],"2":[12,10,-6],"3":[12,-10,8],"4":[44,10,26],"5":[-20,-10],"6":[-58],"7":[-34,22,-14],"8":[-56,36],"10":[-104,14,14],"11":[98],"12":[16],"13":[-68,-10,-10],"14":[16],"15":[28]}],
+  ["handsBehind","daily","背手站立",{"0":[-2,-10,4,0.02],"1":[-4,6,-4],"2":[-6,8,-3],"3":[4,-10,7],"4":[34,-54,14],"5":[-76,16],"6":[10],"7":[34,54,-14],"8":[-80,-16],"9":[10],"10":[-4,8,6],"11":[8],"13":[4,-6,-4],"14":[4]}],
+  ["pointForward","daily","前指姿态",{"0":[4,-22,3,0.02],"1":[2,10,-3],"2":[2,14,-2],"3":[-2,-4,2],"4":[48,-38,64],"5":[-100,14],"6":[16,18],"7":[-88,-6,-8],"8":[-6,8],"10":[-18,12,10],"11":[18],"12":[-4],"13":[14,-10,-8],"14":[8],"15":[8]}],
+  ["leanWall","daily","倚靠松弛",{"0":[-8,14,-6,0.01],"1":[6,-6,6],"2":[4,-6,5],"3":[6,14,-6],"4":[18,-24,20],"5":[-62,18],"6":[12,8],"7":[-140,24,-54],"8":[-124,-18],"9":[-10,12],"10":[-8,10,6],"11":[6],"13":[-22,-20,10],"14":[36],"15":[22]}],
+  ["salute","daily","立正敬礼",{"0":[-2],"1":[-3],"2":[-4],"3":[-2],"4":[2,4,9],"5":[-10,-6],"7":[-74,16,-48],"8":[-126,-24],"9":[-8,6],"10":[0,6,4],"11":[2],"13":[0,-6,-4],"14":[2]}],
+  ["dashSlide","action","低姿滑铲",{"0":[-36,-22,14,-0.52],"1":[22,12,-10],"2":[16,14,-8],"3":[16,10,-4],"4":[-48,10,54],"5":[-24,-14],"7":[34,-10,-30],"8":[-14,16],"9":[-58],"10":[-54,8,8],"11":[10],"12":[-10],"13":[-52,-46,-36],"14":[118],"15":[42]}],
+  ["uppercut","action","上勾重拳",{"0":[8,22,-8,-0.05],"1":[-6,14,8],"2":[-10,18,8],"3":[-8,-44,-6],"4":[-48,-44,18],"5":[-118,24],"7":[-68,-8,-24],"8":[-102,56],"9":[6,8],"10":[-38,10,12],"11":[38],"12":[-6],"13":[16,-16,-14],"14":[18],"15":[26]}],
+  ["backflipArc","action","空中反弓",{"0":[-34,8,-4,0.26],"1":[-24,-4,4],"2":[-22,-6,4],"3":[-24],"4":[-124,12,46],"5":[-34,-14],"7":[-118,-12,-48],"8":[-38,14],"10":[26,8,12],"11":[68],"12":[46],"13":[14,-8,-10],"14":[86],"15":[50]}],
+  ["spinKick","action","侧展高踢",{"0":[-4,-56,-26,0.04],"1":[4,18,12],"2":[4,22,10],"3":[2,32,10],"4":[-42,-20,36],"5":[-94,18],"7":[-34,18,-48],"8":[-86,-18],"10":[4,22,20],"11":[12],"12":[-6],"13":[-38,-24,-78],"14":[8],"15":[38]}],
+  ["sneak","action","潜行猫步",{"0":[24,-14,4,-0.14],"1":[18,10,-4],"2":[14,12,-2],"3":[-28,-6],"4":[-46,-14,22],"5":[-74,18],"6":[-24],"7":[18,14,-24],"8":[-86,-18],"9":[-16],"10":[-66,8,10],"11":[74],"12":[-10],"13":[6,-8,-8],"14":[40],"15":[28]}],
+  ["hugKnees","floor","抱膝坐姿",{"0":[-16,0,0,-0.78],"1":[24],"2":[20],"3":[20,-8,8],"4":[-58,-46,22],"5":[-102,22],"6":[14,12],"7":[-58,46,-22],"8":[-106,-22],"9":[14,-12],"10":[-130,6,8],"11":[114],"12":[8],"13":[-128,-6,-8],"14":[112],"15":[8]}],
+  ["sideSit","floor","侧身坐姿",{"0":[-8,18,-8,-0.62],"1":[6,-10,8],"2":[6,-12,6],"3":[4,10,-8],"4":[12,8,30],"5":[-6,-10],"6":[-60],"7":[-18,12,-16],"8":[-52,24],"10":[-116,54,44],"11":[112],"12":[12,-14],"13":[-66,48,-10],"14":[132],"15":[48,-12]}],
+  ["proneChin","floor","俯卧翘腿",{"0":[88,0,0,-0.78],"1":[-18],"2":[-22],"3":[-32,-6,6],"4":[-62,-60,-5],"5":[-142,18],"6":[-14],"7":[-62,60,5],"8":[-142,-18],"9":[-14],"10":[10,6,8],"11":[104],"12":[46],"13":[8,-6,-8],"14":[62],"15":[36]}],
+  ["tpose","daily","标准 T 姿",{"4":[0,0,90],"5":[-2],"7":[0,0,-90],"8":[-2],"10":[0,0,3],"13":[0,0,-3]}],
+  ["peacePose","daily","剪刀手比耶",{"0":[-2,-12,7,0.05],"1":[-3,8,-6],"2":[-4,10,-5],"3":[4,-8,12],"4":[50,-38,64],"5":[-100,14],"6":[18,18],"7":[-56,-8,-42],"8":[-116,22],"9":[-6,8],"10":[4,6,5],"11":[4],"12":[0,-4],"13":[-14,12,-10],"14":[28],"15":[14,4]}],
+  ["handsInPocket","daily","插兜酷站",{"0":[-8,14,-5,0.02],"1":[6,-8,4],"2":[6,-8,3],"3":[8,10,-6],"4":[22,-20,22],"5":[-64,18],"6":[14,8],"7":[20,26,-22],"8":[-66,-18],"9":[14,-8],"10":[8,10,6],"11":[4],"12":[0,3],"13":[-10,-10,-6],"14":[14],"15":[2,-3]}],
+  ["pray","daily","双手合十",{"0":[2,0,2,0.02],"1":[4,0,-2],"2":[4,0,-2],"3":[16,0,4],"4":[-28,-46,-3],"5":[-114,-32],"6":[-7,40],"7":[-28,46,3],"8":[-114,32],"9":[-7,-40],"10":[-4,6,5],"11":[6],"13":[2,-6,-4],"14":[4]}],
+  ["cheerBoth","daily","双臂欢呼",{"0":[-6,-6,3,0.06],"1":[-8,4,-3],"2":[-10,4,-3],"3":[-14,-4,6],"4":[-152,12,34],"5":[-16,-12],"6":[-12,-8],"7":[-156,-12,-36],"8":[-14,12],"9":[-12,8],"10":[-8,10,12],"11":[12],"12":[14],"13":[6,-10,-10],"14":[10],"15":[14]}],
+  ["phoneHold","daily","单手持机",{"0":[2,-8,4,0.03],"1":[4,5,-4],"2":[6,6,-3],"3":[26,-8,4],"4":[6,10,12],"5":[-18,-10],"6":[6],"7":[-24,28,-12],"8":[-96,-54],"9":[-16,-6],"10":[-6,10,7],"11":[12],"12":[-2],"13":[4,-6,-4],"14":[4]}],
+  ["catwalk","daily","模特台步",{"0":[-4,-18,-8,0.02],"1":[-4,14,8],"2":[-6,18,6],"3":[-4,-12,-4],"4":[16,8,12],"5":[-18,-14],"6":[12,-8],"7":[-18,-8,-14],"8":[-26,16],"9":[14,8],"10":[-22,8,-2],"11":[8],"12":[14],"13":[16,-6,-2],"14":[18],"15":[18]}],
+  ["carryHug","daily","怀抱物件",{"0":[-6,6,-3,0.02],"1":[-6,-4,3],"2":[-4,-4,2],"3":[10,4,-5],"4":[4,-32,18],"5":[-88,42],"6":[8,-10],"7":[4,32,-18],"8":[-90,-42],"9":[8,10],"10":[4,8,5],"11":[6],"13":[-6,-8,-7],"14":[12]}],
+  ["floatMagic","action","浮空施法",{"0":[-14,-18,8,0.28],"1":[-12,12,-6],"2":[-12,16,-6],"3":[14,-10,8],"4":[-32,24,54],"5":[-54,-32],"6":[-18,-12],"7":[-88,-14,-24],"8":[-28,36],"9":[-28,10],"10":[-34,14,12],"11":[72],"12":[52],"13":[10,-10,-8],"14":[28],"15":[56]}],
+  ["dualPistol","action","双枪瞄准",{"0":[10,-18,0,-0.02],"1":[8,10],"2":[6,10],"3":[-12,-2,-4],"4":[-88,-6,14],"5":[-14,-8],"6":[8,4],"7":[-90,6,-6],"8":[-10,6],"9":[8,-4],"10":[-36,14,14],"11":[34],"12":[-4],"13":[14,-14,-14],"14":[10],"15":[18]}],
+  ["spearThrust","action","长枪突刺",{"0":[14,-32,-4,-0.02],"1":[10,8,4],"2":[8,10,4],"3":[-16,14,-4],"4":[-94,-12,10],"5":[-16,-18],"6":[12],"7":[10,28,-22],"8":[-106,24],"9":[10],"10":[-46,16,16],"11":[46],"12":[-6],"13":[16,-14,-14],"14":[10],"15":[22]}],
+  ["greatSword","action","扛剑肩担",{"0":[-6,-18,6,0.04],"1":[-6,10,-6],"2":[-6,12,-6],"3":[6,-6,4],"4":[8,14,18],"5":[-28,-18],"6":[8],"7":[-58,22,-34],"8":[-116,-34],"9":[-14,-10],"10":[-14,16,16],"11":[14],"12":[2],"13":[10,-14,-14],"14":[6],"15":[4]}],
+  ["balletArabesque","action","芭蕾单足",{"0":[22,-16,-6,0.08],"1":[-12,8,4],"2":[-14,10,4],"3":[-8,4,-6],"4":[-114,-10,16],"5":[-18,14],"6":[-18,-8],"7":[42,-16,-54],"8":[-14,14],"9":[-16,10],"10":[-22,16,6],"11":[6],"12":[18],"13":[54,-24,-16],"14":[12],"15":[56]}],
+  ["sprintStart","action","起跑蓄势",{"0":[58,-6,0,-0.19],"1":[14,4],"2":[10,4],"3":[-46],"4":[-86,6,10],"5":[-6,-8],"6":[-68],"7":[-84,-6,-10],"8":[-8,8],"9":[-68],"10":[-110,6,10],"11":[98],"12":[12],"13":[-50,-6,-10],"14":[72],"15":[32]}],
+  ["airFall","action","失重坠落",{"0":[-48,16,-14,0.24],"1":[10,-10,10],"2":[12,-12,8],"3":[22,10,-10],"4":[-126,-12,42],"5":[-32,16],"6":[-18],"7":[-94,16,-46],"8":[-58,-18],"9":[-12],"10":[-44,12,16],"11":[78],"12":[26],"13":[-12,-12,-14],"14":[36],"15":[48]}],
+  ["throwPitch","action","全力投掷",{"0":[8,-32,8,-0.06],"1":[-6,-18,-6],"2":[-8,-24,-8],"3":[4,64,6],"4":[-68,-14,58],"5":[-26,16],"6":[-8],"7":[-10,-26,-118],"8":[-72,-22],"9":[-28],"10":[-38,18,18],"11":[36],"12":[-6],"13":[20,-16,-16],"14":[12],"15":[18]}],
+  ["wallJump","action","飞跃跨栏",{"0":[14,-24,14,0.22],"1":[12,12,-10],"2":[10,14,-8],"3":[-16,8,-6],"4":[-12,12,46],"5":[-16,-14],"6":[-58],"7":[-116,-16,-42],"8":[-48,18],"9":[-10],"10":[-86,22,28],"11":[98],"12":[-18],"13":[18,-12,-24],"14":[72],"15":[46]}],
+  ["legCrossSit","floor","翘腿优雅坐",{"0":[-10,-8,3,-0.38],"1":[10,6,-3],"2":[6,6,-2],"3":[-2,-4,6],"4":[-18,-16,14],"5":[-58,-28],"6":[14],"7":[-16,16,-14],"8":[-58,32],"9":[14],"10":[-78,4,-6],"11":[92],"12":[6],"13":[-116,-16,14],"14":[84],"15":[32]}],
+  ["wSit","floor","鸭子坐姿",{"0":[-8,0,0,-0.7],"1":[8],"2":[6],"3":[8,-6,8],"4":[-10,-14,18],"5":[-44,-32],"6":[16],"7":[-10,14,-18],"8":[-44,32],"9":[16],"10":[-75,-55,-5],"11":[146],"12":[60,20],"13":[-75,55,5],"14":[146],"15":[60,-20]}],
+  ["sitBackLean","floor","撑地后仰坐",{"0":[-28,0,0,-0.76],"1":[4],"2":[2],"3":[14,-10,6],"4":[38,-8,28],"5":[-24,-10],"6":[-56],"7":[38,8,-28],"8":[-24,10],"9":[-56],"10":[-118,10,12],"11":[112],"12":[10],"13":[-72,-10,-12],"14":[14],"15":[26]}],
+  ["deepSquat","floor","亚洲深蹲",{"0":[18,0,0,-0.59],"1":[24],"2":[18],"3":[-34,-6,4],"4":[-66,-14,18],"5":[-78,16],"6":[14],"7":[-66,14,-18],"8":[-78,-16],"9":[14],"10":[-126,18,20],"11":[140],"12":[-34],"13":[-126,-18,-20],"14":[140],"15":[-34]}],
+  ["lieBack","floor","仰卧舒展",{"0":[-90,0,0,-0.74],"3":[-4,-14,4],"4":[-10,30,130],"5":[-48,20],"6":[6],"7":[4,-32,-26],"8":[-16,14],"9":[10],"10":[-48,8,10],"11":[98],"12":[28],"13":[-4,-10,-10],"14":[10],"15":[24]}],
+  ["sideLie","floor","侧卧慵懒",{"0":[-4,0,-82,-0.74],"1":[2,4,14],"2":[2,4,16],"3":[4,8,18],"4":[-65,-25,50],"5":[-140],"6":[-16],"7":[-24,18,-14],"8":[-56,-22],"9":[10],"10":[-14,6,-8],"11":[24],"12":[20],"13":[-56,-12,-4],"14":[86],"15":[28]}],
+  ["allFours","floor","四肢撑地",{"0":[66,0,0,-0.37],"1":[14],"2":[12],"3":[-48],"4":[-86,4,8],"5":[-18,-6],"6":[-68],"7":[-86,-4,-8],"8":[-18,6],"9":[-68],"10":[-66,4,8],"11":[94],"12":[65],"13":[-66,-4,-8],"14":[94],"15":[65]}],
+  ["curlFloatLook","illust","蜷膝浮空回望",{"0":[-8,-64,-6,0.14],"1":[14,22,4],"2":[10,28,4],"3":[-14,46,-8],"4":[-12,10,22,6],"5":[-92,-22],"6":[8,14],"7":[-46,8,-20,4],"8":[-68,14],"9":[-8,10],"10":[-114,14,14],"11":[126],"12":[46,-8],"13":[-86,-10,-13],"14":[116],"15":[58,6]}],
+  ["fetalCurl","illust","胎姿侧蜷",{"0":[-6,-18,-84,-0.66],"1":[18,4,4],"2":[14,6,4],"3":[14,10,6],"4":[-42,-34,16,6],"5":[-108,22],"6":[12,14],"7":[-50,34,-18,4],"8":[-114,-18],"9":[12,-12],"10":[-108,10,8],"11":[128],"12":[40,-8],"13":[-90,-8,-10],"14":[118],"15":[46,6]}],
+  ["zeroGDrift","illust","失重仰漂",{"0":[-58,16,-12,0.24],"1":[-18,-10,10],"2":[-18,-14,8],"3":[-22,16,-14],"4":[-118,-14,58,8],"5":[-38,28],"6":[-14,-24],"7":[-68,22,-64,6],"8":[-54,-34],"9":[-10,22],"10":[-48,18,16],"11":[92],"12":[56,-8],"13":[14,-14,-12],"14":[32],"15":[62,6]}],
+  ["fallReach","illust","坠落伸手",{"0":[-42,-22,18,0.22],"1":[12,16,-12],"2":[10,22,-10],"3":[-16,-14,12],"4":[28,-24,58,10],"5":[-56,-24],"6":[-12,16],"7":[-116,-12,-22,20],"8":[-12,42],"9":[-16,-18],"10":[-74,16,22],"11":[108],"12":[46],"13":[-18,-18,-16],"14":[48],"15":[54]}],
+  ["upsideHover","illust","倒悬失重",{"0":[-146,18,26,0.32],"1":[-14,-14,-12],"2":[-16,-18,-10],"3":[-20,28,18],"4":[-136,-18,36,12],"5":[-44,24],"6":[-14,-20],"7":[-62,28,-52,8],"8":[-88,-28],"9":[10,22],"10":[-64,16,18],"11":[118],"12":[58],"13":[12,-12,-14],"14":[38],"15":[62]}],
+  ["startledBack","illust","受惊跌坐",{"0":[-28,18,-10,-0.68],"1":[14,-12,10],"2":[14,-16,8],"3":[-18,12,-12],"4":[42,-12,28,14],"5":[-14,-68],"6":[-10,-58],"7":[-58,34,-18,24],"8":[-104,-26],"9":[-12,-24],"10":[-94,24,18],"11":[86],"12":[6,-10],"13":[-124,-16,-22],"14":[114],"15":[10,8]}],
+  ["shyTuck","illust","缩肩内八",{"0":[6,-14,6,0.04],"1":[8,8,-6],"2":[8,10,-4],"3":[14,-10,12],"4":[-24,-30,12,10],"5":[-98,26],"6":[8,16],"7":[-26,32,-12,10],"8":[-102,-26],"9":[8,-16],"10":[-10,-26,4],"11":[18],"12":[0,12],"13":[-6,24,-4],"14":[14],"15":[4,-12]}],
+  ["kneelLookUp","illust","跪坐仰视",{"0":[14,-10,4,-0.6],"1":[-8,8,-4],"2":[-10,10,-3],"3":[-30,-8,12],"4":[-16,-26,12,8],"5":[-62,-24],"6":[10,12],"7":[-22,30,-14,10],"8":[-86,-18],"9":[12,-16],"10":[-64,-12,8],"11":[150],"12":[66,8],"13":[-64,12,-8],"14":[150],"15":[66,-8]}],
+  ["sideTwistSit","illust","拧腰侧坐回眸",{"0":[-10,36,-16,-0.68],"1":[4,-26,14],"2":[-4,-34,10],"3":[6,-32,-14],"4":[28,10,30,4],"5":[-12,-68],"6":[-8,-56],"7":[-32,22,-16,4],"8":[-62,-24],"9":[12,-14],"10":[-116,44,36],"11":[122],"12":[24,-18],"13":[-66,48,-6],"14":[132],"15":[56,-12]}],
+  ["proneLookBack","illust","伏卧大回眸",{"0":[86,-18,10,-0.78],"1":[-24,24,-12],"2":[-28,36,-12],"3":[-26,46,14],"4":[-62,-18,24,12],"5":[-86,-54],"6":[-8,-44],"7":[-74,26,-22,8],"8":[-116,38],"9":[12,18],"10":[12,10,12],"11":[112],"12":[54],"13":[6,-12,-10],"14":[62],"15":[48]}],
+  ["wallCurlSit","illust","靠墙蜷坐",{"0":[-20,-14,6,-0.71],"1":[18,10,-6],"2":[14,12,-4],"3":[14,-14,14],"4":[-42,-42,18,4],"5":[-78,-48],"6":[18,12],"7":[14,-12,-26,-4],"8":[-24,42],"9":[-8,24],"10":[-136,14,16],"11":[128],"12":[12],"13":[-84,-16,-18],"14":[28],"15":[24,10]}],
+  ["slumpLounge","illust","颓废瘫坐",{"0":[-44,10,-6,-0.77],"1":[22,-8,6],"2":[18,-8,4],"3":[22,12,-12],"4":[32,16,34,14],"5":[-42,-24],"6":[10,-22],"7":[-28,-16,-22,8],"8":[-52,28],"9":[14,14],"10":[-88,26,26],"11":[78],"12":[20,-10],"13":[-56,-22,-22],"14":[22],"15":[24,12]}],
+  ["highAngleSit","illust","俯视仰望坐",{"0":[-10,-10,6,-0.66],"1":[12,8,-6],"2":[6,10,-4],"3":[-34,-6,10],"4":[-36,-26,22,6],"5":[-62,-42],"6":[16,-12],"7":[-32,26,-24,6],"8":[-58,42],"9":[16,12],"10":[-136,20,24],"11":[126],"12":[10,-8],"13":[-122,-24,-26],"14":[120],"15":[10,10]}],
+  ["leanInClose","illust","俯身逼近",{"0":[26,-12,6,0.02],"1":[18,10,-6],"2":[14,12,-6],"3":[-34,-10,10],"4":[-32,-22,14,4],"5":[-34,-32],"6":[-28,10],"7":[-30,22,-14,4],"8":[-32,32],"9":[-28,-10],"10":[-30,10,8],"11":[16],"12":[-8],"13":[-18,-10,-8],"14":[10],"15":[6]}],
+  ["reachCamera","illust","伸手邀约",{"0":[8,-28,6,0.01],"1":[8,14,-6],"2":[8,22,-4],"3":[-8,-8,10],"4":[16,14,24,-4],"5":[-44,-20],"6":[10],"7":[-96,-10,-6,12],"8":[-8,-58],"9":[-6,-26],"10":[-22,14,12],"11":[24],"12":[-4],"13":[16,-12,-10],"14":[14],"15":[18]}],
+  ["ledgeDangle","illust","高台晃腿",{"0":[-14,-8,4,0.14],"1":[12,8,-4],"2":[8,10,-3],"3":[8,-12,10],"4":[18,6,24,12],"5":[-12,-72],"6":[-8,-54],"7":[16,-6,-24,12],"8":[-12,72],"9":[-8,54],"10":[-74,10,8],"11":[32],"12":[46],"13":[-92,-8,-8],"14":[106],"15":[38]}],
+  ["allFoursLook","illust","跪趴回眸",{"0":[60,-18,8,-0.43],"1":[-6,14,-8],"2":[6,22,-8],"3":[-34,48,14],"4":[-58,8,14,6],"5":[-12,-60],"6":[-62,-12],"7":[-74,-10,-12,6],"8":[-18,60],"9":[-62,12],"10":[-60,8,10],"11":[98],"12":[64],"13":[-66,-8,-12],"14":[104],"15":[66]}],
+  ["sideArchLie","illust","侧卧反弓",{"0":[-12,16,-86,-0.76],"1":[-12,-16,16],"2":[-14,-20,14],"3":[6,22,18],"4":[-144,-18,34,10],"5":[-62,24],"6":[-10,-16],"7":[-38,24,-20,4],"8":[-64,-32],"9":[12,-18],"10":[-8,12,-10],"11":[28],"12":[52],"13":[-68,-16,-6],"14":[106],"15":[56]}],
+  ["twirlSkirt","illust","旋转回眸",{"0":[-4,108,-8,0.1],"1":[-6,26,8],"2":[-8,36,8],"3":[4,52,-14],"4":[-42,18,66,4],"5":[-32,-26],"6":[-14,-20],"7":[-74,-18,-48,6],"8":[-48,28],"9":[-12,18],"10":[8,14,6],"11":[8],"12":[32],"13":[-36,-14,-12],"14":[72],"15":[54]}],
+  ["runLookBack","illust","奔跑回头",{"0":[14,122,-6,-0.24],"1":[8,24,6],"2":[6,34,6],"3":[-6,54,-10],"4":[-56,18,18,4],"5":[-84,-28],"6":[8],"7":[58,-16,-26,6],"8":[-18,42],"9":[-12,20],"10":[-58,8,8],"11":[46],"12":[-8],"13":[36,-8,-8],"14":[66],"15":[36]}],
+  ["erhuPlay","music","拉二胡",{"0":[4,0,0,-0.36],"1":[2,2],"2":[0,4],"3":[6,6,-4],"4":[-28,-22,20,-8],"5":[-106,14],"6":[-6,8],"7":[-4,16,-24,-8],"8":[-74,-68],"9":[6,-14],"10":[-92,8,10],"11":[90],"12":[0,-4],"13":[-90,-10,-12],"14":[88],"15":[0,4]}],
+  ["pianoPlay","music","弹钢琴",{"0":[6,0,0,-0.36],"1":[4],"2":[2],"3":[20,-2,2],"4":[-22,-2,8,-8],"5":[-78,-88],"6":[0,-8],"7":[-22,2,-8,-8],"8":[-78,88],"9":[0,8],"10":[-92,6,10],"11":[90],"13":[-90,-6,-10],"14":[82],"15":[-12]}],
+  ["violinPlay","music","拉小提琴",{"0":[-2,-14,2,0.02],"1":[-2,6,-2],"2":[-2,8,-2],"3":[14,22,-14],"4":[-58,-18,16,-4],"5":[-74,96],"6":[6,8],"7":[-28,12,-54,-6],"8":[-68,-52],"9":[12,-14],"10":[-8,14,10],"11":[8],"12":[-2],"13":[6,-12,-10],"14":[4],"15":[2]}],
+  ["guzhengPlay","music","弹古筝",{"0":[8,0,0,-0.37],"1":[6],"2":[4],"3":[18,6,-4],"4":[-30,-8,24,-6],"5":[-66,-84],"6":[-4,-10],"7":[-22,14,-16,-6],"8":[-80,86],"9":[4,10],"10":[-94,4,5],"11":[92],"13":[-94,-4,-5],"14":[92]}],
+  ["flutePlay","music","吹横笛",{"0":[-2,-24,2,0.02],"1":[-2,4,-2],"2":[-2,4,-2],"3":[6,16,8],"4":[-50,-58,10,-4],"5":[-104,58],"6":[-6,14],"7":[-38,-10,-50,-6],"8":[-92,-46],"9":[-4,-18],"10":[-4,10,8],"11":[6],"13":[4,-12,-8],"14":[4]}],
+  ["pipaPlay","music","抱琵琶",{"0":[4,4,0,-0.38],"1":[2,-2],"2":[0,-4],"3":[8,14,-6],"4":[-44,-8,26,-6],"5":[-96,62],"6":[-4,8],"7":[-12,36,-24,-6],"8":[-102,16],"9":[8,14],"10":[-92,4,4],"11":[90],"13":[-92,-4,-4],"14":[90]}],
+  ["guitarPlay","music","弹吉他",{"0":[8,6,0,-0.33],"1":[6,-4],"2":[6,-4],"3":[20,18,-8],"4":[-34,10,36,-6],"5":[-92,82],"6":[0,8],"7":[-14,40,-30,-4],"8":[-98,22],"9":[8,14],"10":[-92,10,12],"11":[90],"13":[-90,-8,-10],"14":[88]}],
+  ["celloPlay","music","拉大提琴",{"0":[8,0,0,-0.27],"1":[6],"2":[4,2],"3":[12,10,-8],"4":[-48,6,48,-4],"5":[-108,42],"6":[-6,10],"7":[-22,16,-38,-6],"8":[-68,-54],"9":[8,-12],"10":[-90,22,26],"11":[86],"12":[0,-8],"13":[-88,-22,-26],"14":[84],"15":[0,8]}],
+  ["electricGuitar","music","摇滚电吉他",{"0":[6,-22,6,-0.04],"1":[8,12,-6],"2":[6,14,-6],"3":[14,14,-10],"4":[-36,18,44,4],"5":[-78,84],"6":[0,8],"7":[-10,34,-26,-2],"8":[-78,28],"9":[10,12],"10":[-30,16,18],"11":[32],"12":[-6],"13":[14,-16,-18],"14":[14],"15":[12]}],
+  ["singerMic","music","握麦开唱",{"0":[-6,-18,8,0.03],"1":[-8,12,-8],"2":[-10,14,-6],"3":[-14,-6,10],"4":[-32,-12,46,4],"5":[-48,32],"6":[-12,-18],"7":[-42,28,-16,2],"8":[-106,-24],"9":[-10,8],"10":[-16,14,12],"11":[22],"12":[8],"13":[8,-10,-10],"14":[6]}],
+  ["coatDrape","portrait","撩衣甩袖",{"0":[-4,-18,7,0.03],"1":[-4,12,-7],"2":[-6,14,-5],"3":[6,-12,8],"4":[14,-18,18],"5":[-48,20],"6":[10,8],"7":[-42,22,-34,4],"8":[-112,-24],"9":[-12,14],"10":[-10,14,10],"11":[14],"12":[4],"13":[6,-8,-6],"14":[4],"15":[0,5]}],
+  ["hairTuck","portrait","拨发撩耳",{"0":[-2,12,-7,0.02],"1":[-2,-8,7],"2":[-4,-8,6],"3":[6,10,-14],"4":[8,12,14],"5":[-24,-14],"6":[10,-8],"7":[-52,12,-42,4],"8":[-134,-16],"9":[-14,12],"10":[6,8,5],"11":[4],"12":[0,-4],"13":[-10,-12,-10],"14":[16],"15":[8]}],
+  ["glassesPush","portrait","推镜冷峻",{"0":[-2,-14,4,0.02],"1":[2,8,-4],"2":[2,10,-3],"3":[10,-8,-4],"4":[20,-22,20],"5":[-62,16],"6":[14,8],"7":[-56,22,-16,2],"8":[-132,-18],"9":[-16,8],"10":[-8,10,8],"11":[12],"12":[2],"13":[4,-8,-5],"14":[4],"15":[0,3]}],
+  ["shushFinger","portrait","食指嘘声",{"0":[2,10,-6,0.02],"1":[4,-6,6],"2":[4,-8,5],"3":[8,8,-12],"4":[32,-46,16],"5":[-72,14],"6":[10],"7":[-46,28,-14,4],"8":[-126,-14],"9":[-14,10],"10":[6,8,5],"11":[4],"12":[0,-3],"13":[-10,-10,-10],"14":[16],"15":[8]}],
+  ["hatBrim","portrait","压帽冷酷",{"0":[-4,-20,5,0.05],"1":[2,12,-5],"2":[2,14,-4],"3":[14,-10,6],"4":[18,-22,20],"5":[-62,18],"6":[12,8],"7":[-78,18,-34,4],"8":[-126,-22],"9":[-12,12],"10":[-14,14,12],"11":[16],"13":[8,-10,-8],"14":[6],"15":[4]}],
+  ["collarPull","portrait","扯领松懈",{"0":[-6,16,-6,0.02],"1":[4,-10,6],"2":[4,-10,5],"3":[-8,14,-10],"4":[16,-20,18],"5":[-58,18],"6":[12],"7":[-38,44,-14,4],"8":[-114,-28],"9":[12,-14],"10":[8,10,6],"11":[4],"13":[-12,-12,-10],"14":[16],"15":[6]}],
+  ["fingerChin","portrait","指尖挑颌",{"0":[-4,-14,8,0.02],"1":[-4,8,-8],"2":[-6,10,-6],"3":[-10,-8,10],"4":[48,-38,64],"5":[-100,14],"6":[18,18],"7":[-50,20,-18,2],"8":[-120,-12],"9":[-20,12],"10":[-10,14,12],"11":[16],"12":[8],"13":[6,-6,-6],"14":[4],"15":[0,5]}],
+  ["handHeart","portrait","头顶比心",{"0":[-2,-6,5,0.02],"1":[-4,4,-5],"2":[-4,4,-4],"3":[2,-4,12],"4":[-136,-48,66,10],"5":[-106,26],"6":[-24,20],"7":[-136,48,-66,10],"8":[-106,-26],"9":[-24,-20],"10":[-8,10,8],"11":[14],"12":[10],"13":[4,-6,-5],"14":[4],"15":[0,4]}],
+  ["skirtHold","portrait","轻提裙摆",{"0":[4,-10,4,0.01],"1":[4,6,-4],"2":[2,8,-4],"3":[4,-6,12],"4":[-6,14,34],"5":[-36,-26],"6":[-16,-14],"7":[-6,-14,-34],"8":[-36,26],"9":[-16,14],"10":[-10,12,6],"11":[14],"13":[14,-14,6],"14":[26],"15":[32]}],
+  ["armBehindHead","portrait","单手枕脑",{"0":[-4,12,-7,0.02],"1":[-6,-8,7],"2":[-8,-8,6],"3":[-4,8,-10],"4":[48,-38,64],"5":[-100,14],"6":[18,18],"7":[-138,24,-56,8],"8":[-124,-18],"9":[-10,10],"10":[6,8,6],"11":[4],"13":[-10,-12,-10],"14":[16],"15":[8]}],
+  ["crossedAnkle","portrait","交叉腿俏立",{"0":[-2,-12,6,-0.01],"1":[-2,8,-6],"2":[-4,8,-5],"3":[4,-6,10],"4":[36,-46,18],"5":[-68,16],"6":[10],"7":[36,46,-18],"8":[-72,-16],"9":[10],"10":[4,8,4],"11":[4],"12":[0,-4],"13":[-16,-18,14],"14":[22],"15":[26]}],
+  ["capeSweep","portrait","披风霸气",{"0":[-6,-26,5,0.05],"1":[-6,14,-5],"2":[-8,18,-4],"3":[-10,-8,4],"4":[16,22,56,-4],"5":[-22,-18],"6":[-18,-12],"7":[22,24,-26],"8":[-78,-16],"9":[12,-10],"10":[-14,16,14],"11":[12],"12":[-2],"13":[10,-12,-12],"14":[6],"15":[4]}],
+  ["prayerChest","portrait","捧心祈愿",{"0":[-2,10,-5,0.02],"1":[4,-6,5],"2":[4,-6,4],"3":[-10,8,-12],"4":[-22,-54,14,6],"5":[-120,24],"6":[10,12],"7":[-30,56,-14,6],"8":[-124,-24],"9":[10,-12],"10":[4,8,5],"11":[6],"13":[-8,-10,-8],"14":[14],"15":[6]}],
+  ["umbrellaHold","portrait","执伞漫步",{"0":[2,-12,4,0.02],"1":[0,8,-4],"2":[-2,8,-3],"3":[-6,-6,8],"4":[10,8,14],"5":[-26,-14],"6":[10,-8],"7":[-44,16,-24,2],"8":[-102,-24],"9":[-10,10],"10":[-18,8,5],"11":[10],"12":[-6],"13":[16,-6,-5],"14":[18],"15":[16]}],
+  ["balletPasse","dance","芭蕾鹤立",{"0":[-4,-12,4,0.06],"1":[-4,6,-4],"2":[-6,8,-4],"3":[-6,-6,10],"4":[-146,-34,40,-4],"5":[-68,32],"6":[-14,18],"7":[-146,34,-40,-4],"8":[-68,-32],"9":[-14,-18],"10":[0,22,4],"11":[2],"12":[32],"13":[-68,-48,-48],"14":[118],"15":[60]}],
+  ["balletPlie","dance","芭蕾蹲展",{"0":[2,0,0,-0.09],"1":[-4],"2":[-6,6,-4],"3":[-4,-10,10],"4":[-12,-12,82,-6],"5":[-28,28],"6":[-14,-18],"7":[-124,14,-46,-4],"8":[-48,-26],"9":[-16,-16],"10":[-54,28,46],"11":[68],"12":[6,-12],"13":[-54,-28,-46],"14":[68],"15":[6,12]}],
+  ["classicalFan","dance","古风执扇",{"0":[-4,-28,10,0.03],"1":[-6,18,-12],"2":[-8,24,-10],"3":[6,-12,14],"4":[-126,-20,54,-4],"5":[-58,36],"6":[-24,22],"7":[-46,44,-18,-2],"8":[-104,-32],"9":[-14,-16],"10":[-12,16,8],"11":[14],"12":[6],"13":[16,-14,-4],"14":[28],"15":[32]}],
+  ["ribbonTwirl","dance","彩带飞舞",{"0":[14,48,-14,0.07],"1":[-14,-24,16],"2":[-16,-30,14],"3":[-10,-14,-12],"4":[46,20,58,2],"5":[-34,-22],"6":[-18,-16],"7":[-142,-12,-38,4],"8":[-26,20],"9":[-22,18],"10":[-12,12,10],"11":[8],"12":[26],"13":[42,-18,-24],"14":[78],"15":[58]}],
+  ["idolWink","dance","偶像定格",{"0":[-4,-14,10],"1":[-4,10,-10],"2":[-6,12,-8],"3":[4,-8,16],"4":[-14,16,66,4],"5":[-18,-20],"6":[-22,-16],"7":[-62,-10,-44,6],"8":[-120,22],"9":[-10,12],"10":[4,10,4],"11":[6],"12":[0,-4],"13":[-26,22,-18],"14":[64],"15":[46]}],
+  ["hiphopFreeze","dance","街舞定格",{"0":[12,20,54,-0.34],"1":[10,-12,-14],"2":[8,-14,-12],"3":[-16,-22,-26],"4":[-124,-18,44,8],"5":[-26,-18],"6":[-16,-14],"7":[-16,0,-44,14],"8":[-12,16],"9":[-62,10],"10":[-78,22,36],"11":[94],"12":[38],"13":[-48,-18,-26],"14":[84],"15":[46]}],
+  ["tangoDip","dance","探戈倾身",{"0":[-24,-18,10,-0.09],"1":[-16,12,-8],"2":[-18,16,-8],"3":[-18,-14,14],"4":[-136,-14,38,4],"5":[-36,20],"6":[-20,14],"7":[-16,24,-56],"8":[-48,-22],"9":[-16,-14],"10":[16,12,8],"11":[34],"12":[-12],"13":[-44,-16,-14],"14":[10],"15":[48]}],
+  ["modernReach","dance","现代舞伸展",{"0":[20,-26,14,-0.38],"1":[-10,18,-14],"2":[-14,24,-14],"3":[-26,-16,14],"4":[-152,-10,28,14],"5":[-12,12],"6":[-18,-10],"7":[-32,-12,-24,4],"8":[-8,12],"9":[-62],"10":[-106,18,20],"11":[98],"12":[-6],"13":[16,-16,-16],"14":[76],"15":[52]}],
+  ["stageBow","dance","谢幕致意",{"0":[28,-14,4,0.03],"1":[18,8,-4],"2":[14,10,-3],"3":[16,-8,8],"4":[18,14,64],"5":[-22,-20],"6":[-22,-16],"7":[-20,56,-16],"8":[-96,-24],"9":[12,-14],"10":[-48,14,6],"11":[6],"12":[38],"13":[-12,-12,-8],"14":[26],"15":[-10]}],
+  ["spinLeap","dance","大跳劈叉",{"0":[10,-16,-4,0.28],"1":[-14,10,4],"2":[-16,14,4],"3":[-8,-6,6],"4":[-116,-12,36,4],"5":[-20,16],"6":[-18,-12],"7":[28,-14,-64,2],"8":[-20,16],"9":[-18,14],"10":[-88,12,10],"11":[8],"12":[56],"13":[62,-14,-12],"14":[16],"15":[60]}],
+  ["windowLean","illust","倚窗托腮",{"0":[26,-10,5,0.04],"1":[12,6,-5],"2":[8,8,-4],"3":[-26,-10,12],"4":[-66,-24,18,4],"5":[-94,-46],"6":[10,-10],"7":[-74,18,-16,6],"8":[-112,-16],"9":[-14,12],"10":[-28,8,6],"11":[10],"12":[-4],"13":[-22,-8,-6],"14":[16],"15":[8]}],
+  ["deskSleep","illust","伏案小憩",{"0":[28,0,0,-0.35],"1":[26,4,-4],"2":[24,6,-4],"3":[26,-48,36],"4":[-88,-54,24,10],"5":[-104,-32],"6":[10],"7":[-84,52,-24,10],"8":[-106,32],"9":[10],"10":[-116,8,10],"11":[94],"12":[6],"13":[-114,-8,-10],"14":[90],"15":[6]}],
+  ["railingBack","illust","背靠栏杆",{"0":[-14,-10,5,-0.03],"1":[4,6,-5],"2":[4,6,-4],"3":[-12,-10,10],"4":[46,-10,24,6],"5":[-74,-36],"6":[-20,-14],"7":[46,10,-24,6],"8":[-74,36],"9":[-20,14],"10":[8,10,6],"11":[6],"13":[-18,-14,14],"14":[28],"15":[24]}],
+  ["tiptoePeek","illust","踮脚探看",{"0":[16,-8,4,0.08],"1":[10,6,-4],"2":[8,6,-3],"3":[-26,-6,8],"4":[-64,-12,14,8],"5":[-42,-46],"6":[-38],"7":[-64,12,-14,8],"8":[-42,46],"9":[-38],"10":[-18,6,5],"11":[8],"12":[30],"13":[-14,-6,-5],"14":[12],"15":[32]}],
+  ["coverFace","illust","掩面羞怯",{"0":[4,-10,6,0.03],"1":[8,6,-6],"2":[8,8,-4],"3":[16,-6,10],"4":[-58,-26,14,14],"5":[-132,18],"6":[-10,14],"7":[-58,26,-14,14],"8":[-132,-18],"9":[-10,-14],"10":[-10,-18,4],"11":[16],"12":[2,8],"13":[-6,18,-4],"14":[14],"15":[4,-8]}],
+  ["handReachBack","illust","牵手回拉",{"0":[10,156,-4],"1":[4,16,4],"2":[2,24,4],"3":[-2,54,-10],"4":[-26,10,18],"5":[-36,-18],"6":[8],"7":[84,-4,-10,6],"8":[-10,42],"9":[-18,12],"10":[-30,6,5],"11":[14],"12":[-6],"13":[24,-6,-5],"14":[28],"15":[22]}],
+  ["skyGaze","illust","仰望苍穹",{"0":[-8,-16,4,0.02],"1":[-10,10,-4],"2":[-12,12,-3],"3":[-34,-8,8],"4":[6,8,14],"5":[-18,-12],"6":[8],"7":[-128,-10,-24,8],"8":[-24,26],"9":[-20,-12],"10":[-8,10,8],"11":[10],"13":[6,-8,-6],"14":[4]}],
+  ["angelSpread","illust","圣洁展翼",{"0":[-10,0,0,0.24],"1":[-10],"2":[-14],"3":[-24,0,6],"4":[12,-18,64,-6],"5":[-18,48],"6":[-24,-16],"7":[12,18,-64,-6],"8":[-18,-48],"9":[-24,16],"10":[-14,8,8],"11":[32],"12":[56],"13":[6,-8,-8],"14":[18],"15":[60]}],
+  ["floatingSit","illust","虚空盘坐",{"0":[-12,-12,6,0.16],"1":[10,8,-6],"2":[8,10,-4],"3":[6,-8,10],"4":[-18,-10,28,-2],"5":[-56,46],"6":[-14,-14],"7":[-24,12,-26,-2],"8":[-62,-46],"9":[-14,14],"10":[-120,52,36],"11":[112],"12":[36,-18],"13":[-108,-60,-30],"14":[126],"15":[44,18]}],
+  ["mirrorTouch","illust","轻触镜面",{"0":[4,-18,4,0.02],"1":[6,10,-4],"2":[6,12,-3],"3":[8,-6,12],"4":[-16,-26,14],"5":[-86,22],"6":[10],"7":[-84,10,-12,4],"8":[-42,-26],"9":[-58,6],"10":[-10,10,8],"11":[12],"13":[6,-8,-6],"14":[6]}],
+  ["hairBlow","illust","逆风按发",{"0":[6,-24,8,0.02],"1":[6,14,-8],"2":[4,18,-6],"3":[6,-12,12],"4":[-12,-24,18],"5":[-38,-28],"6":[-12,-10],"7":[-116,18,-42,8],"8":[-118,-20],"9":[-12,14],"10":[-14,12,10],"11":[14],"13":[12,-10,-8],"14":[12],"15":[10]}],
+  ["crouchPeek","illust","蹲身托腮",{"0":[14,-8,0,-0.58],"1":[24,6],"2":[18,6],"3":[-34,-4,10],"4":[-72,-16,16,6],"5":[-126,14],"6":[-16,12],"7":[-72,16,-16,6],"8":[-126,-14],"9":[-16,-12],"10":[-124,16,18],"11":[140],"12":[-32],"13":[-124,-16,-18],"14":[140],"15":[-32]}],
+  ["dramaticKneel","illust","绝望跪地",{"0":[24,0,0,-0.5],"1":[32],"2":[24],"3":[30,-8,10],"4":[-54,-18,14,12],"5":[-48,-32],"6":[-48],"7":[-54,18,-14,12],"8":[-48,32],"9":[-48],"10":[-80,6,10],"11":[144],"12":[64],"13":[-80,-6,-10],"14":[144],"15":[64]}],
+  ["reclineThrone","illust","王座霸气",{"0":[-18,-14,6,-0.39],"1":[8,8,-8],"2":[4,10,-8],"3":[8,-6,14],"4":[-10,-12,36,2],"5":[-66,-36],"6":[18,-10],"7":[-34,14,-34,4],"8":[-112,-12],"9":[-18,14],"10":[-82,22,24],"11":[82],"12":[6],"13":[-70,-18,-18],"14":[52],"15":[22]}],
+  ["broomRide","illust","骑扫帚飞行",{"0":[-16,-46,14,0.24],"1":[14,18,-10],"2":[12,22,-8],"3":[-10,20,12],"4":[-58,-28,16,4],"5":[-68,-28],"6":[8],"7":[-44,34,-14,4],"8":[-84,28],"9":[8],"10":[-96,16,10],"11":[94],"12":[52],"13":[-76,22,-4],"14":[118],"15":[58]}],
+  ["waterFloat","illust","水面漂浮",{"0":[-86,8,-6,0.14],"1":[-14,-6,6],"2":[-14,-8,6],"3":[-20,14,-10],"4":[-16,26,126,4],"5":[-32,26],"6":[-16,-14],"7":[6,-22,-104,2],"8":[-28,-24],"9":[-14,14],"10":[-24,12,12],"11":[48],"12":[54],"13":[-8,-10,-10],"14":[24],"15":[58]}],
+  ["iaidoDraw","action","居合拔刀",{"0":[18,-34,0,-0.06],"1":[14,12],"2":[12,16],"3":[-20,12,-4],"4":[12,-24,22,4],"5":[-82,26],"6":[12,10],"7":[-24,68,-16,8],"8":[-88,-24],"9":[12,-14],"10":[-56,18,18],"11":[56],"12":[-10],"13":[24,-18,-16],"14":[24],"15":[24]}],
+  ["overheadSmash","action","重击下劈",{"0":[-12,-16,0,0.05],"1":[-16,8],"2":[-18,10],"3":[16,2],"4":[-154,-34,12,14],"5":[-68,-18],"6":[-20,12],"7":[-158,34,-12,14],"8":[-62,18],"9":[-20,-12],"10":[-32,14,14],"11":[32],"12":[-4],"13":[20,-12,-14],"14":[16],"15":[22]}],
+  ["dualBlades","action","双刀逆握",{"0":[18,-28,-4,-0.05],"1":[14,16,4],"2":[12,20,4],"3":[-22,-4,-4],"4":[46,-16,52,6],"5":[-42,-32],"6":[16,14],"7":[-66,48,-26,8],"8":[-74,42],"9":[-18,-18],"10":[-56,16,18],"11":[58],"12":[-10],"13":[24,-18,-18],"14":[20],"15":[22]}],
+  ["roundhouseKick","action","回旋鞭腿",{"0":[-6,-72,-38,0.05],"1":[4,22,16],"2":[4,28,14],"3":[4,42,12],"4":[-46,-36,22],"5":[-106,22],"7":[-32,24,-42],"8":[-98,-22],"10":[6,26,28],"11":[10],"12":[-6],"13":[-22,-16,-86],"14":[10],"15":[48]}],
+  ["flyingKick","action","飞身踢击",{"0":[-24,-24,12,0.28],"1":[16,14,-10],"2":[14,18,-8],"3":[12,8,-6],"4":[32,14,54,6],"5":[-42,-18],"7":[-58,22,-26,8],"8":[-96,-22],"10":[-112,14,16],"11":[124],"12":[42],"13":[-56,-8,-10],"14":[6],"15":[-18]}],
+  ["sniperKneel","action","跪姿狙击",{"0":[12,-28,0,-0.44],"1":[14,10],"2":[12,12],"3":[-18,8,-14],"4":[-78,-24,14,6],"5":[-62,42],"6":[10,10],"7":[-46,26,-36,8],"8":[-114,-22],"9":[12,-10],"10":[-106,10,12],"11":[100],"12":[-4],"13":[4,-12,-10],"14":[98],"15":[56]}],
+  ["magicCastTwo","action","双手蓄能",{"0":[14,-42,0,-0.03],"1":[10,-12,-4],"2":[8,-16,-4],"3":[-12,64,4],"4":[-28,-62,16,8],"5":[-88,38],"6":[-28,-16],"7":[22,18,-26,6],"8":[-102,-46],"9":[-32,16],"10":[-46,18,18],"11":[46],"12":[-6],"13":[18,-16,-18],"14":[24],"15":[18]}],
+  ["shieldBash","action","举盾冲锋",{"0":[16,-26,0,-0.04],"1":[12,12,-4],"2":[10,16,-4],"3":[-18,4,4],"4":[-56,-58,20,10],"5":[-100,22],"6":[10],"7":[46,-18,-38,4],"8":[-72,24],"9":[10],"10":[-48,14,14],"11":[48],"12":[-8],"13":[24,-16,-14],"14":[18],"15":[24]}],
+  ["parkourVault","action","单手撑跃",{"0":[16,24,42,0.14],"1":[12,-14,-16],"2":[10,-18,-14],"3":[-16,-12,-18],"4":[-98,-16,58,6],"5":[-34,-18],"6":[-14],"7":[-32,-8,-38,12],"8":[-10,12],"9":[-62],"10":[-92,22,28],"11":[108],"12":[32],"13":[-66,-16,-16],"14":[118],"15":[48]}],
+  ["dodgeRoll","action","侧身闪避",{"0":[-30,-18,8,-0.09],"1":[-22,12,-6],"2":[-22,14,-6],"3":[28,-8,8],"4":[-34,-14,66,6],"5":[-42,18],"7":[24,16,-68,6],"8":[-48,-18],"10":[-20,18,22],"11":[72],"12":[-22],"13":[-16,-18,-22],"14":[68],"15":[-20]}],
+  ["sitChairSide","floor","侧倚椅背",{"0":[-8,-46,4,-0.37],"1":[8,22,-4],"2":[8,26,-4],"3":[4,6,10],"4":[-54,-32,26,6],"5":[-96,-36],"6":[14,-10],"7":[-24,32,-18,4],"8":[-86,24],"9":[10],"10":[-88,12,12],"11":[92],"12":[6],"13":[-84,-8,-10],"14":[82],"15":[10]}],
+  ["sitReadBook","floor","坐姿捧书",{"0":[-6,0,0,-0.41],"1":[10],"2":[10],"3":[28,-4,4],"4":[-24,-16,14,-4],"5":[-88,52],"6":[-8,12],"7":[-24,16,-14,-4],"8":[-88,-52],"9":[-8,-12],"10":[-88,6,6],"11":[90],"12":[6],"13":[-88,-6,-6],"14":[88],"15":[6]}],
+  ["sitTieShoe","floor","弯腰系鞋带",{"0":[28,-10,0,-0.39],"1":[24,6],"2":[22,6],"3":[18,-4,4],"4":[-74,-16,12,6],"5":[-32,22],"6":[10],"7":[-78,22,-10,6],"8":[-36,-22],"9":[10],"10":[-118,8,12],"11":[104],"12":[-6],"13":[-12,-8,-10],"14":[106],"15":[56]}],
+  ["floorStretch","floor","坐姿压腿",{"0":[18,-10,0,-0.61],"1":[24,6],"2":[22,6],"3":[14,-4],"4":[-84,-10,10,8],"5":[-16,-18],"6":[-12],"7":[-88,16,-8,8],"8":[-18,18],"9":[-12],"10":[-98,4,6],"11":[6],"12":[-22],"13":[-116,-62,-42],"14":[132],"15":[32,18]}],
+  ["proneRead","floor","俯卧翻书",{"0":[88,0,0,-0.78],"1":[-16],"2":[-18],"3":[-14,-4,4],"4":[-68,-18,18,6],"5":[-88,-64],"6":[-12],"7":[-68,18,-18,6],"8":[-88,64],"9":[-12],"10":[8,8,8],"11":[78],"12":[42],"13":[8,-10,-6],"14":[98],"15":[46]}],
+  ["sofaLounge","floor","沙发半躺",{"0":[-38,22,-12,-0.52],"1":[14,-12,12],"2":[10,-14,10],"3":[14,14,-12],"4":[-14,-12,66,6],"5":[-48,-24],"6":[16,-12],"7":[-16,24,-18],"8":[-68,26],"9":[10],"10":[-58,14,14],"11":[42],"12":[28],"13":[-68,-12,-8],"14":[68],"15":[32]}],
+  ["kneelSitSide","floor","跪坐侧倾",{"0":[0,-22,14,-0.56],"1":[4,14,-12],"2":[2,16,-10],"3":[6,-10,12],"4":[-14,-28,12],"5":[-56,-32],"6":[14],"7":[-14,28,-12],"8":[-56,32],"9":[14],"10":[-68,-26,-6],"11":[144],"12":[60,16],"13":[-64,-32,-22],"14":[142],"15":[60,14]}],
+  ["sitHugOneKnee","floor","单膝抱坐",{"0":[-14,-12,4,-0.67],"1":[18,8,-4],"2":[14,10,-3],"3":[12,-10,12],"4":[-52,-46,18,4],"5":[-102,20],"6":[12,10],"7":[-56,54,-16,4],"8":[-102,-20],"9":[12,-10],"10":[-132,8,10],"11":[120],"12":[10],"13":[-80,-14,-16],"14":[18],"15":[26]}],
+  ["fallenBack","floor","倒地挣扎",{"0":[-48,18,-14,-0.77],"1":[18,-12,12],"2":[16,-16,10],"3":[14,14,-14],"4":[52,-12,28,12],"5":[-68,-26],"6":[-18],"7":[-86,16,-24,16],"8":[-28,-26],"9":[-32,-12],"10":[-96,16,18],"11":[94],"12":[12],"13":[-48,-14,-14],"14":[28],"15":[24]}],
+  ["napCurl","floor","侧卧安睡",{"0":[-4,0,84,-0.7],"1":[12,0,-4],"2":[10,0,-4],"3":[8,-6,-8],"4":[-62,-46,22,6],"5":[-120,18],"6":[-10,-12],"7":[-66,32,-24,8],"8":[-124,-16],"9":[-12,12],"10":[-82,12,8],"11":[106],"12":[38],"13":[-64,-8,-6],"14":[88],"15":[34]}],
+  ["napeScratch","daily","抓后颈松弛",{"0":[-2,12,-6,0.02],"1":[2,-8,6],"2":[2,-8,5],"3":[8,10,-12],"4":[8,10,14,-4],"5":[-22,-12],"6":[8,-6],"7":[-116,34,-42,8],"8":[-128,-20],"9":[-10,14],"10":[4,8,5],"11":[4],"12":[0,-4],"13":[-12,-12,-10],"14":[16],"15":[8]}],
+  ["oneEyePeek","portrait","片目遮挡",{"0":[-2,-14,6,0.02],"1":[2,8,-6],"2":[2,10,-5],"3":[6,-12,14],"4":[14,-14,16,-4],"5":[-36,16],"6":[10,6],"7":[-74,22,-24,6],"8":[-126,-12],"9":[-16,8],"10":[-10,12,10],"11":[14],"12":[6],"13":[4,-8,-5],"14":[4],"15":[0,4]}],
+  ["blockCamera","illust","伸手挡镜头",{"0":[-4,-20,5,0.05],"1":[-2,12,-5],"2":[-2,14,-4],"3":[6,-12,14],"4":[16,-14,22,-2],"5":[-44,16],"6":[10,-6],"7":[-78,10,-12,8],"8":[-18,-18],"9":[-72,6],"10":[-12,12,10],"11":[14],"13":[10,-10,-8],"14":[10],"15":[8]}],
+  ["chinOnShoulder","portrait","缩肩蹭颌",{"0":[-2,-18,6,0.02],"1":[4,8,-6],"2":[4,10,-6],"3":[14,-22,26],"4":[8,10,14,-8],"5":[-22,-12],"6":[8,-6],"7":[-14,34,-16,30],"8":[-74,-18],"9":[10,-8],"10":[-10,12,10],"11":[14],"12":[6],"13":[4,-8,-5],"14":[4],"15":[0,4]}],
+  ["selfiePose","portrait","举机自拍",{"0":[4,12,-8,0.02],"1":[2,-8,8],"2":[0,-8,7],"3":[-10,12,-16],"4":[-58,-26,28,6],"5":[-120,16],"6":[-14,-10],"7":[-116,-8,-18,6],"8":[-22,14],"9":[-28,8],"10":[4,8,5],"11":[4],"12":[0,-4],"13":[-14,-12,-12],"14":[20],"15":[12]}],
+  ["galPeace","portrait","反手倒比耶",{"0":[8,-16,9,0.02],"1":[6,10,-8],"2":[4,12,-7],"3":[-6,-10,14],"4":[44,-34,58,2],"5":[-98,14],"6":[16,16],"7":[-62,-12,-22,6],"8":[-68,78],"9":[-24,-18],"10":[-12,14,10],"11":[18],"12":[10],"13":[4,-8,-5],"14":[4],"15":[0,5]}],
+  ["headHoldStress","illust","双手抱头",{"0":[6,-6,0,-0.01],"1":[14,4],"2":[12,4],"3":[18,-4,6],"4":[-92,-24,46,16],"5":[-124,18],"6":[-12,-10],"7":[-92,24,-46,16],"8":[-124,-18],"9":[-12,10],"10":[-14,8,10],"11":[22],"12":[-2],"13":[-10,-8,-10],"14":[18]}],
+  ["foreheadSigh","daily","扶额叹气",{"0":[-4,10,-5,0.02],"1":[4,-6,5],"2":[4,-6,4],"3":[14,8,-10],"4":[46,-36,58],"5":[-98,14],"6":[16,16],"7":[-84,28,-26,6],"8":[-130,-18],"9":[-16,10],"10":[4,8,5],"11":[4],"12":[0,-3],"13":[-10,-10,-9],"14":[14],"15":[6]}],
+  ["rubEyeSleepy","daily","困倦揉眼",{"0":[-6,-8,4,0.01],"1":[8,5,-4],"2":[8,5,-3],"3":[12,-6,12],"4":[10,8,10,-6],"5":[-16,-10],"6":[8,-6],"7":[-66,24,-22,10],"8":[-130,-16],"9":[24,10],"10":[-8,8,8],"11":[12],"12":[4],"13":[4,-6,-5],"14":[6],"15":[0,3]}],
+  ["fingerGunCam","illust","比枪瞄镜",{"0":[8,-22,6,0.02],"1":[6,12,-6],"2":[6,14,-4],"3":[-6,-8,12],"4":[22,-26,22,-2],"5":[-68,18],"6":[12,8],"7":[-86,8,-10,6],"8":[-16,-12],"9":[-10,6],"10":[-14,14,10],"11":[16],"13":[10,-10,-8],"14":[10],"15":[10]}],
+  ["beckonCome","portrait","勾手挑衅",{"0":[-4,-16,6,0.02],"1":[-2,10,-6],"2":[-4,12,-5],"3":[-10,-10,8],"4":[14,-20,18,-4],"5":[-46,16],"6":[12,8],"7":[-46,12,-18,2],"8":[-62,-20],"9":[-46,10],"10":[-10,12,10],"11":[14],"12":[4],"13":[6,-8,-6],"14":[4],"15":[0,4]}],
+  ["tableElbowChin","floor","撑桌托腮",{"0":[24,0,0,-0.39],"1":[20],"2":[16],"3":[-30,-6,8],"4":[-80,-20,16,10],"5":[-122,16],"6":[-16,12],"7":[-80,20,-16,10],"8":[-122,-16],"9":[-16,-12],"10":[-112,8,8],"11":[90],"12":[4],"13":[-112,-8,-8],"14":[90],"15":[4]}],
+  ["pronePhone","floor","趴床刷手机",{"0":[88,0,0,-0.78],"1":[-18],"2":[-20],"3":[-6,0,4],"4":[-64,-34,18,8],"5":[-102,22],"6":[-10,10],"7":[-64,34,-18,8],"8":[-102,-22],"9":[-10,-10],"10":[6,6,8],"11":[92],"12":[42],"13":[6,-8,-6],"14":[68],"15":[38]}],
+  ["slouchWalk","daily","懒散拖步",{"0":[-4,-10,3,0.04],"1":[10,6,-3],"2":[10,6,-2],"3":[10,-8,4],"4":[14,-18,16,4],"5":[-44,20],"6":[12,8],"7":[16,20,-16,4],"8":[-48,-20],"9":[12,-8],"10":[-20,6,5],"11":[16],"12":[-4],"13":[14,-6,-5],"14":[22],"15":[16]}],
+  ["cornerHuddle","floor","缩角抱臂",{"0":[-10,-10,0,-0.56],"1":[18,6],"2":[16,6],"3":[20,-8,10],"4":[-28,-58,18,14],"5":[-108,20],"6":[12,10],"7":[-22,60,-18,14],"8":[-112,-20],"9":[12,-10],"10":[-124,12,12],"11":[124],"12":[10],"13":[-108,-18,-18],"14":[118],"15":[12]}],
+  ["overShoulderGlance","illust","慵懒斜睨",{"0":[-4,-64,5,0.02],"1":[4,18,-5],"2":[4,20,-4],"3":[6,50,-8],"4":[24,-26,18,-2],"5":[-58,20],"6":[12,8],"7":[12,16,-16,-6],"8":[-28,-12],"9":[10,-6],"10":[-10,12,8],"11":[12],"12":[2],"13":[6,-8,-6],"14":[4],"15":[0,4]}],
+  ["sitChinPalm","floor","单肘支腮坐",{"0":[-8,12,-4,-0.4],"1":[12,-6,8],"2":[10,-8,8],"3":[10,12,-20],"4":[-38,-26,20,4],"5":[-114,20],"6":[-18,14],"7":[-16,20,-16,-4],"8":[-64,-20],"9":[10,-8],"10":[-86,10,10],"11":[88],"12":[4],"13":[-74,-12,-10],"14":[54],"15":[22]}],
+  ["lookDownContempt","illust","居高俯视",{"0":[-6,-16,5,0.02],"1":[-4,10,-5],"2":[-6,12,-4],"3":[20,-8,6],"4":[18,-26,14,-4],"5":[-52,18],"6":[12,8],"7":[16,26,-14,-4],"8":[-50,-18],"9":[12,-8],"10":[-10,12,10],"11":[8],"13":[6,-10,-10],"14":[4],"15":[0,4]}]
 ];
+
+function hydratePackedPose(sparse) {
+  const pose = {};
+  if (!sparse) return pose;
+  for (const key of Object.keys(sparse)) {
+    const ji = Number(key);
+    const def = JOINT_DEFS[ji];
+    const arr = sparse[key];
+    if (!def || !Array.isArray(arr)) continue;
+    const sub = {};
+    for (let ai = 0; ai < arr.length && ai < def.axes.length; ai++) {
+      if (arr[ai] !== 0) sub[def.axes[ai].key] = arr[ai];
+    }
+    if (Object.keys(sub).length > 0) pose[def.id] = sub;
+  }
+  return pose;
+}
+
+export const POSE_PRESETS = PACKED_POSE_PRESETS.map(([id, cat, name, sparse]) => ({
+  id,
+  cat,
+  name,
+  pose: hydratePackedPose(sparse)
+}));
+
+export function searchPosePresets(query, cat = "all") {
+  const q = String(query || "").trim().toLowerCase();
+  return POSE_PRESETS.filter((p) => {
+    if (cat && cat !== "all" && p.cat !== cat) return false;
+    if (!q) return true;
+    return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q);
+  });
+}
 
 // ---- Anatomically Plausible Random Pose Synthesizer ----
 
@@ -2313,16 +508,100 @@ function randPick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function blendPoses(poseA, poseB, t) {
+const _D2R = Math.PI / 180;
+const _R2D = 180 / Math.PI;
+
+// Pure-math XYZ intrinsic Euler <-> Unit Quaternion for artifact-free shortest-arc pose SLERP
+function eulerXyzToQuat(rxDeg, ryDeg, rzDeg) {
+  const hx = rxDeg * _D2R * 0.5;
+  const hy = ryDeg * _D2R * 0.5;
+  const hz = rzDeg * _D2R * 0.5;
+  const c1 = Math.cos(hx), s1 = Math.sin(hx);
+  const c2 = Math.cos(hy), s2 = Math.sin(hy);
+  const c3 = Math.cos(hz), s3 = Math.sin(hz);
+  return [
+    s1 * c2 * c3 + c1 * s2 * s3,
+    c1 * s2 * c3 - s1 * c2 * s3,
+    c1 * c2 * s3 + s1 * s2 * c3,
+    c1 * c2 * c3 - s1 * s2 * s3
+  ];
+}
+
+function slerpQuat(qa, qb, t) {
+  let bx = qb[0], by = qb[1], bz = qb[2], bw = qb[3];
+  let dot = qa[0] * bx + qa[1] * by + qa[2] * bz + qa[3] * bw;
+  if (dot < 0) {
+    dot = -dot;
+    bx = -bx; by = -by; bz = -bz; bw = -bw;
+  }
+  let s0, s1;
+  if (dot > 0.9995) {
+    s0 = 1 - t;
+    s1 = t;
+  } else {
+    const theta = Math.acos(Math.min(1, Math.max(-1, dot)));
+    const invSin = 1 / Math.sin(theta);
+    s0 = Math.sin((1 - t) * theta) * invSin;
+    s1 = Math.sin(t * theta) * invSin;
+  }
+  const rx = qa[0] * s0 + bx * s1;
+  const ry = qa[1] * s0 + by * s1;
+  const rz = qa[2] * s0 + bz * s1;
+  const rw = qa[3] * s0 + bw * s1;
+  const len = Math.hypot(rx, ry, rz, rw) || 1;
+  return [rx / len, ry / len, rz / len, rw / len];
+}
+
+function quatToEulerXyz(q) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const m11 = 1 - 2 * (y * y + z * z);
+  const m12 = 2 * (x * y - z * w);
+  const m13 = 2 * (x * z + y * w);
+  const m22 = 1 - 2 * (x * x + z * z);
+  const m23 = 2 * (y * z - x * w);
+  const m32 = 2 * (y * z + x * w);
+  const m33 = 1 - 2 * (x * x + y * y);
+  const clamped = Math.max(-1, Math.min(1, m13));
+  const ry = Math.asin(clamped);
+  let rx, rz;
+  if (Math.abs(clamped) < 0.999999) {
+    rx = Math.atan2(-m23, m33);
+    rz = Math.atan2(-m12, m11);
+  } else {
+    rx = Math.atan2(m32, m22);
+    rz = 0;
+  }
+  return [rx * _R2D, ry * _R2D, rz * _R2D];
+}
+
+export function blendPoses(poseA, poseB, t) {
+  const u = Math.max(0, Math.min(1, Number(t) || 0));
   const a = normalizePose(poseA);
   const b = normalizePose(poseB);
+  if (u <= 0) return a;
+  if (u >= 1) return b;
   const out = createZeroPose();
   for (const def of JOINT_DEFS) {
-    for (const ax of def.axes) {
-      out[def.id][ax.key] = a[def.id][ax.key] * (1 - t) + b[def.id][ax.key] * t;
+    const ja = a[def.id];
+    const jb = b[def.id];
+    const hasRx = "rx" in ja;
+    const hasRy = "ry" in ja;
+    const hasRz = "rz" in ja;
+    const rotAxes = (hasRx ? 1 : 0) + (hasRy ? 1 : 0) + (hasRz ? 1 : 0);
+    if (rotAxes >= 2) {
+      const qa = eulerXyzToQuat(ja.rx || 0, ja.ry || 0, ja.rz || 0);
+      const qb = eulerXyzToQuat(jb.rx || 0, jb.ry || 0, jb.rz || 0);
+      const [ex, ey, ez] = quatToEulerXyz(slerpQuat(qa, qb, u));
+      if (hasRx) out[def.id].rx = ex;
+      if (hasRy) out[def.id].ry = ey;
+      if (hasRz) out[def.id].rz = ez;
+    } else if (hasRx) {
+      out[def.id].rx = ja.rx * (1 - u) + jb.rx * u;
     }
+    if ("ty" in ja) out[def.id].ty = ja.ty * (1 - u) + jb.ty * u;
+    if ("shrug" in ja) out[def.id].shrug = ja.shrug * (1 - u) + jb.shrug * u;
   }
-  return out;
+  return normalizePose(out);
 }
 
 // Safe left-arm gestures (mirrored automatically for right arm)
@@ -2530,7 +809,7 @@ function synthesizeBlendedCategoryPose(cat) {
 export const POSE_EXTREMITY_DEFAULTS = {
   stand: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "flat" },
   apose: { lHand: "flat", rHand: "flat", lFoot: "flat", rFoot: "flat" },
-  hiprest: { lHand: "relax", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  hiprest: { lHand: "cup", rHand: "relax", lFoot: "flat", rFoot: "flat" },
   lookback: { lHand: "soft", rHand: "soft", lFoot: "flat", rFoot: "stridePush" },
   armsCrossed: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "flat" },
   wave: { lHand: "relax", rHand: "open", lFoot: "flat", rFoot: "flat" },
@@ -2619,7 +898,91 @@ export const POSE_EXTREMITY_DEFAULTS = {
   guitarPlay: { lHand: "erhuHold", rHand: "pianoKey", lFoot: "flat", rFoot: "flat" },
   celloPlay: { lHand: "erhuHold", rHand: "violinBow", lFoot: "flat", rFoot: "flat" },
   electricGuitar: { lHand: "erhuHold", rHand: "pinch", lFoot: "flat", rFoot: "stridePush" },
-  singerMic: { lHand: "open", rHand: "grip", lFoot: "heelMid", rFoot: "flat" }
+  singerMic: { lHand: "open", rHand: "grip", lFoot: "heelMid", rFoot: "flat" },
+  // Portrait (14)
+  coatDrape: { lHand: "relax", rHand: "pinch", lFoot: "flat", rFoot: "flat" },
+  hairTuck: { lHand: "soft", rHand: "orchid", lFoot: "flat", rFoot: "heelMid" },
+  glassesPush: { lHand: "relax", rHand: "point", lFoot: "flat", rFoot: "flat" },
+  shushFinger: { lHand: "relax", rHand: "point", lFoot: "flat", rFoot: "heelMid" },
+  hatBrim: { lHand: "relax", rHand: "pinch", lFoot: "flat", rFoot: "flat" },
+  collarPull: { lHand: "relax", rHand: "pinch", lFoot: "flat", rFoot: "flat" },
+  fingerChin: { lHand: "cup", rHand: "orchid", lFoot: "flat", rFoot: "flat" },
+  handHeart: { lHand: "cup", rHand: "cup", lFoot: "heelMid", rFoot: "flat" },
+  skirtHold: { lHand: "pinch", rHand: "pinch", lFoot: "flat", rFoot: "tiptoe" },
+  armBehindHead: { lHand: "cup", rHand: "open", lFoot: "flat", rFoot: "heelMid" },
+  crossedAnkle: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "tiptoe" },
+  capeSweep: { lHand: "open", rHand: "grip", lFoot: "flat", rFoot: "flat" },
+  prayerChest: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  umbrellaHold: { lHand: "soft", rHand: "grip", lFoot: "flat", rFoot: "stridePush" },
+  // Dance (10)
+  balletPasse: { lHand: "orchid", rHand: "orchid", lFoot: "tiptoe", rFoot: "pointe" },
+  balletPlie: { lHand: "orchid", rHand: "orchid", lFoot: "flat", rFoot: "flat" },
+  classicalFan: { lHand: "orchid", rHand: "pinch", lFoot: "flat", rFoot: "tiptoe" },
+  ribbonTwirl: { lHand: "orchid", rHand: "orchid", lFoot: "tiptoe", rFoot: "pointe" },
+  idolWink: { lHand: "open", rHand: "peace", lFoot: "flat", rFoot: "pointe" },
+  hiphopFreeze: { lHand: "open", rHand: "flat", lFoot: "dorsiflex", rFoot: "pointe" },
+  tangoDip: { lHand: "orchid", rHand: "soft", lFoot: "flat", rFoot: "pointe" },
+  modernReach: { lHand: "open", rHand: "flat", lFoot: "flat", rFoot: "kneelPush" },
+  stageBow: { lHand: "open", rHand: "flat", lFoot: "pointe", rFoot: "flat" },
+  spinLeap: { lHand: "orchid", rHand: "orchid", lFoot: "pointe", rFoot: "pointe" },
+  // Illust (+16)
+  windowLean: { lHand: "relax", rHand: "cup", lFoot: "flat", rFoot: "heelMid" },
+  deskSleep: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "flat" },
+  railingBack: { lHand: "grip", rHand: "grip", lFoot: "flat", rFoot: "tiptoe" },
+  tiptoePeek: { lHand: "flat", rHand: "flat", lFoot: "tiptoe", rFoot: "tiptoe" },
+  coverFace: { lHand: "open", rHand: "open", lFoot: "flat", rFoot: "flat" },
+  handReachBack: { lHand: "soft", rHand: "open", lFoot: "flat", rFoot: "stridePush" },
+  skyGaze: { lHand: "soft", rHand: "open", lFoot: "flat", rFoot: "flat" },
+  angelSpread: { lHand: "open", rHand: "open", lFoot: "pointe", rFoot: "pointe" },
+  floatingSit: { lHand: "orchid", rHand: "orchid", lFoot: "pointe", rFoot: "pointe" },
+  mirrorTouch: { lHand: "soft", rHand: "flat", lFoot: "flat", rFoot: "flat" },
+  hairBlow: { lHand: "flat", rHand: "cup", lFoot: "flat", rFoot: "stridePush" },
+  crouchPeek: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  dramaticKneel: { lHand: "claw", rHand: "claw", lFoot: "pointe", rFoot: "pointe" },
+  reclineThrone: { lHand: "soft", rHand: "cup", lFoot: "flat", rFoot: "relax" },
+  broomRide: { lHand: "grip", rHand: "grip", lFoot: "pointe", rFoot: "pointe" },
+  waterFloat: { lHand: "soft", rHand: "soft", lFoot: "pointe", rFoot: "pointe" },
+  // Action (+10)
+  iaidoDraw: { lHand: "grip", rHand: "grip", lFoot: "flat", rFoot: "stridePush" },
+  overheadSmash: { lHand: "grip", rHand: "grip", lFoot: "flat", rFoot: "stridePush" },
+  dualBlades: { lHand: "grip", rHand: "grip", lFoot: "flat", rFoot: "stridePush" },
+  roundhouseKick: { lHand: "fist", rHand: "fist", lFoot: "flat", rFoot: "pointe" },
+  flyingKick: { lHand: "open", rHand: "fist", lFoot: "pointe", rFoot: "dorsiflex" },
+  sniperKneel: { lHand: "cup", rHand: "trigger", lFoot: "flat", rFoot: "kneelPush" },
+  magicCastTwo: { lHand: "claw", rHand: "claw", lFoot: "flat", rFoot: "stridePush" },
+  shieldBash: { lHand: "fist", rHand: "grip", lFoot: "flat", rFoot: "sprintToe" },
+  parkourVault: { lHand: "open", rHand: "flat", lFoot: "dorsiflex", rFoot: "pointe" },
+  dodgeRoll: { lHand: "open", rHand: "open", lFoot: "flat", rFoot: "flat" },
+  // Floor (+10)
+  sitChairSide: { lHand: "relax", rHand: "soft", lFoot: "flat", rFoot: "flat" },
+  sitReadBook: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  sitTieShoe: { lHand: "pinch", rHand: "pinch", lFoot: "flat", rFoot: "kneelPush" },
+  floorStretch: { lHand: "open", rHand: "open", lFoot: "dorsiflex", rFoot: "invert" },
+  proneRead: { lHand: "flat", rHand: "flat", lFoot: "relax", rFoot: "relax" },
+  sofaLounge: { lHand: "soft", rHand: "relax", lFoot: "relax", rFoot: "relax" },
+  kneelSitSide: { lHand: "soft", rHand: "soft", lFoot: "pointe", rFoot: "pointe" },
+  sitHugOneKnee: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "relax" },
+  fallenBack: { lHand: "flat", rHand: "open", lFoot: "flat", rFoot: "relax" },
+  napCurl: { lHand: "flat", rHand: "flat", lFoot: "relax", rFoot: "relax" },
+  // Curated rkgk & Relaxed Full-Body (18)
+  napeScratch: { lHand: "relax", rHand: "cup", lFoot: "flat", rFoot: "heelMid" },
+  oneEyePeek: { lHand: "relax", rHand: "open", lFoot: "flat", rFoot: "flat" },
+  blockCamera: { lHand: "relax", rHand: "open", lFoot: "flat", rFoot: "stridePush" },
+  chinOnShoulder: { lHand: "soft", rHand: "relax", lFoot: "flat", rFoot: "flat" },
+  selfiePose: { lHand: "peace", rHand: "cupHold", lFoot: "flat", rFoot: "heelMid" },
+  galPeace: { lHand: "cup", rHand: "peace", lFoot: "heelMid", rFoot: "flat" },
+  headHoldStress: { lHand: "claw", rHand: "claw", lFoot: "flat", rFoot: "flat" },
+  foreheadSigh: { lHand: "cup", rHand: "open", lFoot: "flat", rFoot: "flat" },
+  rubEyeSleepy: { lHand: "relax", rHand: "fist", lFoot: "flat", rFoot: "flat" },
+  fingerGunCam: { lHand: "relax", rHand: "fingerGun", lFoot: "flat", rFoot: "stridePush" },
+  beckonCome: { lHand: "relax", rHand: "beckon", lFoot: "flat", rFoot: "flat" },
+  tableElbowChin: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  pronePhone: { lHand: "cupHold", rHand: "cupHold", lFoot: "relax", rFoot: "relax" },
+  slouchWalk: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "stridePush" },
+  cornerHuddle: { lHand: "cup", rHand: "cup", lFoot: "flat", rFoot: "flat" },
+  overShoulderGlance: { lHand: "relax", rHand: "soft", lFoot: "flat", rFoot: "flat" },
+  sitChinPalm: { lHand: "cup", rHand: "relax", lFoot: "flat", rFoot: "relax" },
+  lookDownContempt: { lHand: "relax", rHand: "relax", lFoot: "flat", rFoot: "flat" }
 };
 
 // Curated illustration / concert framing recipes (optional 1-click camera + lens sync)
@@ -2662,7 +1025,91 @@ export const POSE_CAMERAS = {
   floatMagic: { theta: -0.48, phi: 1.56, focalMm: 30, distMul: 0.98, hint: "浮空仰视 · 30mm" },
   airFall: { theta: -0.42, phi: 0.88, focalMm: 26, distMul: 0.95, hint: "坠落俯视 · 26mm" },
   hugKnees: { theta: -0.74, phi: 1.12, focalMm: 42, distMul: 0.96, hint: "斜俯抱膝 · 42mm" },
-  proneChin: { theta: -0.56, phi: 1.18, focalMm: 45, distMul: 0.96, hint: "前斜俯卧 · 45mm" }
+  proneChin: { theta: -0.56, phi: 1.18, focalMm: 45, distMul: 0.96, hint: "前斜俯卧 · 45mm" },
+  // Portrait (14)
+  coatDrape: { theta: -0.34, phi: 1.46, focalMm: 55, distMul: 0.98, hint: "立绘 3/4 · 55mm" },
+  hairTuck: { theta: 0.36, phi: 1.38, focalMm: 65, distMul: 0.96, hint: "柔和肖像 · 65mm" },
+  glassesPush: { theta: -0.32, phi: 1.42, focalMm: 60, distMul: 0.96, hint: "冷峻半侧 · 60mm" },
+  shushFinger: { theta: 0.24, phi: 1.36, focalMm: 55, distMul: 0.96, hint: "俏皮近景 · 55mm" },
+  hatBrim: { theta: -0.40, phi: 1.54, focalMm: 42, distMul: 0.98, hint: "微仰压帽 · 42mm" },
+  collarPull: { theta: 0.38, phi: 1.44, focalMm: 55, distMul: 0.96, hint: "慵懒立绘 · 55mm" },
+  fingerChin: { theta: -0.30, phi: 1.54, focalMm: 50, distMul: 0.96, hint: "微仰气场 · 50mm" },
+  handHeart: { theta: -0.18, phi: 1.38, focalMm: 50, distMul: 0.98, hint: "正面甜美 · 50mm" },
+  skirtHold: { theta: -0.34, phi: 1.36, focalMm: 55, distMul: 0.98, hint: "优雅礼姿 · 55mm" },
+  armBehindHead: { theta: 0.34, phi: 1.46, focalMm: 48, distMul: 0.98, hint: "清爽微仰 · 48mm" },
+  crossedAnkle: { theta: -0.32, phi: 1.40, focalMm: 55, distMul: 0.98, hint: "时尚立绘 · 55mm" },
+  capeSweep: { theta: -0.46, phi: 1.56, focalMm: 35, distMul: 0.98, hint: "霸气仰拍 · 35mm" },
+  prayerChest: { theta: 0.30, phi: 1.28, focalMm: 55, distMul: 0.96, hint: "柔光轻俯 · 55mm" },
+  umbrellaHold: { theta: -0.42, phi: 1.40, focalMm: 55, distMul: 0.98, hint: "雨中漫步 · 55mm" },
+  // Dance (10)
+  balletPasse: { theta: -0.36, phi: 1.44, focalMm: 60, distMul: 0.98, hint: "舞台正侧 · 60mm" },
+  balletPlie: { theta: -0.26, phi: 1.42, focalMm: 50, distMul: 0.98, hint: "古典对称 · 50mm" },
+  classicalFan: { theta: -0.44, phi: 1.40, focalMm: 55, distMul: 0.98, hint: "古风三道弯 · 55mm" },
+  ribbonTwirl: { theta: -0.78, phi: 1.46, focalMm: 38, distMul: 0.98, hint: "飞天动势 · 38mm" },
+  idolWink: { theta: -0.28, phi: 1.44, focalMm: 42, distMul: 0.98, hint: "舞台定格 · 42mm" },
+  hiphopFreeze: { theta: -0.42, phi: 1.54, focalMm: 28, distMul: 0.96, hint: "低角街舞 · 28mm" },
+  tangoDip: { theta: -0.82, phi: 1.38, focalMm: 42, distMul: 0.98, hint: "戏剧侧拍 · 42mm" },
+  modernReach: { theta: -0.58, phi: 1.52, focalMm: 32, distMul: 0.96, hint: "仰角伸展 · 32mm" },
+  stageBow: { theta: -0.56, phi: 1.36, focalMm: 50, distMul: 0.98, hint: "谢幕 3/4 · 50mm" },
+  spinLeap: { theta: -1.12, phi: 1.48, focalMm: 42, distMul: 0.98, hint: "侧面凌空 · 42mm" },
+  // Illust (+16)
+  windowLean: { theta: -0.48, phi: 1.24, focalMm: 50, distMul: 0.96, hint: "窗畔 3/4 · 50mm" },
+  deskSleep: { theta: -0.68, phi: 1.12, focalMm: 50, distMul: 0.96, hint: "课桌斜俯 · 50mm" },
+  railingBack: { theta: -0.54, phi: 1.38, focalMm: 45, distMul: 0.98, hint: "海风侧视 · 45mm" },
+  tiptoePeek: { theta: -0.62, phi: 1.32, focalMm: 45, distMul: 0.98, hint: "好奇探看 · 45mm" },
+  coverFace: { theta: -0.28, phi: 1.32, focalMm: 55, distMul: 0.96, hint: "羞怯轻俯 · 55mm" },
+  handReachBack: { theta: 0.28, phi: 1.38, focalMm: 24, distMul: 0.94, hint: "牵手视角 · 24mm" },
+  skyGaze: { theta: -0.56, phi: 1.56, focalMm: 35, distMul: 0.98, hint: "仰望苍穹 · 35mm" },
+  angelSpread: { theta: 0.24, phi: 1.56, focalMm: 34, distMul: 0.98, hint: "神圣仰拍 · 34mm" },
+  floatingSit: { theta: -0.44, phi: 1.36, focalMm: 40, distMul: 0.98, hint: "悬空冥想 · 40mm" },
+  mirrorTouch: { theta: -0.68, phi: 1.36, focalMm: 50, distMul: 0.98, hint: "玻璃侧视 · 50mm" },
+  hairBlow: { theta: -0.52, phi: 1.42, focalMm: 42, distMul: 0.98, hint: "逆风动感 · 42mm" },
+  crouchPeek: { theta: -0.34, phi: 0.88, focalMm: 36, distMul: 0.96, hint: "高角俯拍 · 36mm" },
+  dramaticKneel: { theta: -0.56, phi: 1.04, focalMm: 36, distMul: 0.96, hint: "戏剧斜俯 · 36mm" },
+  reclineThrone: { theta: -0.38, phi: 1.56, focalMm: 34, distMul: 0.96, hint: "王座仰视 · 34mm" },
+  broomRide: { theta: -0.78, phi: 1.48, focalMm: 35, distMul: 0.98, hint: "飞行侧拍 · 35mm" },
+  waterFloat: { theta: 0.24, phi: 0.54, focalMm: 36, distMul: 0.98, hint: "水面俯拍 · 36mm" },
+  // Action (+10)
+  iaidoDraw: { theta: -0.48, phi: 1.48, focalMm: 34, distMul: 0.96, hint: "居合低角 · 34mm" },
+  overheadSmash: { theta: -0.52, phi: 1.56, focalMm: 28, distMul: 0.96, hint: "广角仰拍 · 28mm" },
+  dualBlades: { theta: -0.46, phi: 1.48, focalMm: 32, distMul: 0.96, hint: "刺客广角 · 32mm" },
+  roundhouseKick: { theta: -0.38, phi: 1.52, focalMm: 32, distMul: 0.96, hint: "鞭腿低角 · 32mm" },
+  flyingKick: { theta: -0.64, phi: 1.48, focalMm: 26, distMul: 0.94, hint: "飞踢透视 · 26mm" },
+  sniperKneel: { theta: -0.58, phi: 1.38, focalMm: 45, distMul: 0.96, hint: "狙击 3/4 · 45mm" },
+  magicCastTwo: { theta: -0.52, phi: 1.52, focalMm: 30, distMul: 0.96, hint: "蓄能低角 · 30mm" },
+  shieldBash: { theta: -0.46, phi: 1.48, focalMm: 32, distMul: 0.96, hint: "冲锋透视 · 32mm" },
+  parkourVault: { theta: -0.58, phi: 1.46, focalMm: 28, distMul: 0.96, hint: "跑酷广角 · 28mm" },
+  dodgeRoll: { theta: -0.82, phi: 1.46, focalMm: 30, distMul: 0.96, hint: "子弹时间 · 30mm" },
+  // Floor (+10)
+  sitChairSide: { theta: -0.36, phi: 1.32, focalMm: 50, distMul: 0.96, hint: "倚背 3/4 · 50mm" },
+  sitReadBook: { theta: -0.58, phi: 1.24, focalMm: 50, distMul: 0.96, hint: "静谧阅读 · 50mm" },
+  sitTieShoe: { theta: -0.74, phi: 1.24, focalMm: 48, distMul: 0.96, hint: "日常侧俯 · 48mm" },
+  floorStretch: { theta: -0.92, phi: 1.22, focalMm: 48, distMul: 0.96, hint: "拉伸侧面 · 48mm" },
+  proneRead: { theta: -0.62, phi: 1.14, focalMm: 45, distMul: 0.96, hint: "惬意俯卧 · 45mm" },
+  sofaLounge: { theta: 0.44, phi: 1.24, focalMm: 45, distMul: 0.98, hint: "沙发慵懒 · 45mm" },
+  kneelSitSide: { theta: -0.42, phi: 1.22, focalMm: 50, distMul: 0.96, hint: "柔和侧俯 · 50mm" },
+  sitHugOneKnee: { theta: -0.64, phi: 1.18, focalMm: 45, distMul: 0.96, hint: "氛围斜俯 · 45mm" },
+  fallenBack: { theta: -0.42, phi: 1.04, focalMm: 34, distMul: 0.96, hint: "俯视冲击 · 34mm" },
+  napCurl: { theta: 0.32, phi: 0.96, focalMm: 45, distMul: 0.96, hint: "安睡斜俯 · 45mm" },
+  // Curated rkgk & Relaxed Full-Body (18) — utilizing focus & roll where impactful
+  napeScratch: { theta: 0.34, phi: 1.38, focalMm: 55, focus: "half", roll: -4, hint: "半身松弛 · 55mm" },
+  oneEyePeek: { theta: -0.26, phi: 1.36, focalMm: 65, focus: "bust", roll: -6, hint: "胸像微倾 · 65mm" },
+  blockCamera: { theta: -0.26, phi: 1.36, focalMm: 24, focus: "half", distMul: 1.02, roll: 7, hint: "广角挡镜 · 24mm" },
+  chinOnShoulder: { theta: -0.34, phi: 1.34, focalMm: 70, focus: "bust", roll: -5, hint: "肩颈胸像 · 70mm" },
+  selfiePose: { theta: -0.30, phi: 1.12, focalMm: 32, focus: "half", roll: 8, hint: "高机位自拍 · 32mm" },
+  galPeace: { theta: -0.26, phi: 1.24, focalMm: 30, focus: "half", roll: -7, hint: "反手俏皮 · 30mm" },
+  headHoldStress: { theta: -0.32, phi: 1.26, focalMm: 38, focus: "half", roll: 6, hint: "情绪抓狂 · 38mm" },
+  foreheadSigh: { theta: 0.28, phi: 1.38, focalMm: 55, focus: "half", hint: "半身扶额 · 55mm" },
+  rubEyeSleepy: { theta: -0.26, phi: 1.34, focalMm: 55, focus: "half", roll: 4, hint: "睡眼惺忪 · 55mm" },
+  fingerGunCam: { theta: -0.24, phi: 1.36, focalMm: 26, focus: "half", roll: -8, hint: "广角瞄镜 · 26mm" },
+  beckonCome: { theta: -0.32, phi: 1.48, focalMm: 40, focus: "half", roll: 6, hint: "挑衅微仰 · 40mm" },
+  tableElbowChin: { theta: -0.24, phi: 1.26, focalMm: 50, focus: "half", hint: "桌面托腮 · 50mm" },
+  pronePhone: { theta: -0.52, phi: 1.22, focalMm: 42, distMul: 0.96, hint: "趴床刷屏 · 42mm" },
+  slouchWalk: { theta: -0.54, phi: 1.40, focalMm: 48, distMul: 0.98, hint: "松弛拖步 · 48mm" },
+  cornerHuddle: { theta: -0.58, phi: 1.06, focalMm: 40, distMul: 0.96, roll: -4, hint: "缩角俯拍 · 40mm" },
+  overShoulderGlance: { theta: -0.18, phi: 1.40, focalMm: 60, focus: "half", roll: -5, hint: "侧身斜睨 · 60mm" },
+  sitChinPalm: { theta: 0.36, phi: 1.32, focalMm: 52, focus: "half", hint: "单肘支腮 · 52mm" },
+  lookDownContempt: { theta: -0.26, phi: 1.88, focalMm: 24, distMul: 0.96, roll: 5, hint: "极低仰拍 · 24mm" }
 };
 
 export function getPoseRecommendedCamera(poseId) {
@@ -2724,10 +1171,10 @@ function synthesizeIllustrationPose() {
 
 export function generateRandomPose(preferredCat = "all") {
   let result;
-  const validCats = ["daily", "action", "floor", "illust", "music"];
+  const validCats = ["daily", "portrait", "illust", "action", "dance", "floor", "music"];
   const cat = validCats.includes(preferredCat)
     ? preferredCat
-    : randPick(["daily", "action", "floor", "illust", "illust"]);
+    : randPick(["daily", "portrait", "action", "dance", "floor", "illust", "illust"]);
 
   if (cat === "daily") {
     result = Math.random() < 0.72 ? synthesizeStandingPose() : synthesizeBlendedCategoryPose("daily");
@@ -2735,9 +1182,9 @@ export function generateRandomPose(preferredCat = "all") {
     result = Math.random() < 0.65 ? synthesizeDynamicPose() : synthesizeBlendedCategoryPose("action");
   } else if (cat === "illust") {
     result = synthesizeIllustrationPose();
-  } else if (cat === "music") {
-    const musicPool = POSE_PRESETS.filter((p) => p.cat === "music");
-    const chosen = randPick(musicPool);
+  } else if (cat === "music" || cat === "portrait" || cat === "dance") {
+    const catPool = POSE_PRESETS.filter((p) => p.cat === cat);
+    const chosen = randPick(catPool);
     const p = normalizePose(chosen.pose);
     p.head.rx += randRange(-6, 6);
     p.head.ry += randRange(-10, 10);

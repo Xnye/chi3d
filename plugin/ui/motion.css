@@ -19,6 +19,8 @@
 .pose-body,
 .sub-pane,
 .cloth-sub-pane,
+.render-body,
+.render-sub-pane,
 .stamp-body,
 .mannequin-cfg,
 .cloth-cfg,
@@ -136,6 +138,37 @@ body.ref-mode .hud-joint-bar {
   transition: none !important;
 }
 
+/* Extremities Human Notice Bar (Unified Top Strip, Zero-Jump) */
+.ext-notice-slot {
+  transition:
+    grid-template-rows 240ms var(--m-ease-expo),
+    margin-bottom 240ms var(--m-ease-expo);
+}
+
+.ext-notice-slot .ext-human-notice {
+  display: flex !important;
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--m-ease-exit),
+    transform 180ms var(--m-ease-exit);
+}
+
+.ext-notice-slot.is-open .ext-human-notice {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+  transition:
+    opacity 220ms var(--m-ease-expo),
+    transform 260ms var(--m-ease-expo);
+}
+
+.cel-panel,
+.matcap-row {
+  transition: opacity 200ms var(--m-ease-expo);
+}
+
 /* ============================================================
    3. UNIFIED DECLARATIVE GLIDERS ([data-glider="accent|soft|underline"])
    ============================================================ */
@@ -238,6 +271,7 @@ body.theme-light [data-glider="underline"].has-glider > .seg-glider::after {
 .joint-ext-jump,
 .del-btn,
 .pose-morph-toggle,
+.ext-human-notice-btn,
 .color-dot {
   transition:
     transform 220ms var(--m-ease-expo),
@@ -260,7 +294,8 @@ body.theme-light [data-glider="underline"].has-glider > .seg-glider::after {
 .joint-bar-btn:active,
 .joint-ext-jump:active,
 .del-btn:active,
-.pose-morph-toggle:active {
+.pose-morph-toggle:active,
+.ext-human-notice-btn:active {
   transform: scale(0.94);
   transition-duration: var(--m-dur-press);
   transition-timing-function: var(--m-ease-press);
@@ -331,12 +366,14 @@ body.theme-light [data-glider="underline"].has-glider > .seg-glider::after {
 }
 
 .switch-row:active .switch:not(.on)::after,
-.hud-pop-row:active .switch:not(.on)::after {
+.hud-pop-row:active .switch:not(.on)::after,
+.render-cel-switch-btn:active .switch:not(.on)::after {
   transform: translate3d(1px, 0, 0) scaleX(1.2);
 }
 
 .switch-row:active .switch.on::after,
-.hud-pop-row:active .switch.on::after {
+.hud-pop-row:active .switch.on::after,
+.render-cel-switch-btn:active .switch.on::after {
   transform: translate3d(13px, 0, 0) scaleX(1.2);
 }
 
@@ -376,7 +413,6 @@ input[type="range"]:active::-webkit-slider-thumb {
    ============================================================ */
 
 .pose-morph-tray {
-  will-change: transform;
   transition: transform 240ms var(--m-ease-expo);
 }
 

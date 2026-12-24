@@ -1,17 +1,32 @@
-// chi3d (xnye.chi3d) - Smart stamping & transparent PNG export pipeline.
+// chi3d (xnye.chi3d) - Smart stamping, Studio Multi-Pass layer-group stamping & transparent PNG export.
 // 1. Primary path (ReveriePaint #316 / commit 4aa8ff78):
 //    `layers.create` -> `layers.stampImage({ index, x, y, data })` (PNG/WebP <= 2048x2048, <= 16 MiB,
 //    no document pixel cap) -> reference layer props -> `tool.select("transform")`
-// 2. Legacy host fallback (unknown method: layers.stampImage):
-//    - docPixels <= 4,194,304: tiled premultiplied RGBA8 `pixels.write` on the created layer
+// 2. Studio Multi-Pass path:
+//    Renders separated passes (Ground Shadow [multiply], Base Clay [normal], Cel Shadow [multiply],
+//    Rim Highlight [screen], Sobel Ink [multiply]), stamps each onto its own layer, applies blend modes
+//    via `layers.setBlendMode`, and groups them via `layers.group`!
+// 3. Legacy host fallback (unknown method: layers.stampImage):
+//    - docPixels <= 4,194,304: tiled premultiplied RGBA8 `pixels.write`
 //    - docPixels > 4,194,304: remove empty layer and gracefully export transparent PNG via `file.save`
-// 3. Direct transparent PNG download via `file.save` (or browser download in standalone preview)
+
+import { bytesToBase64 } from "./utils.js";
+
+export { bytesToBase64 };
 
 export const PIXEL_DOC_MAX = 4 * 1024 * 1024;    // 4,194,304 px (2048x2048 legacy pixels.write cap)
 export const PIXEL_REGION_MAX = 1024 * 1024;     // 1,048,576 px (1024x1024)
 export const SAFE_TILE_EDGE = 768;               // 589,824 px per tile (fast over WebView bridge)
 export const STAMP_IMAGE_MAX_EDGE = 2048;        // Host layers.stampImage max edge (width & height <= 2048)
 export const STAMP_IMAGE_MAX_BYTES = 16 * 1024 * 1024; // Host layers.stampImage max encoded bytes (16 MiB)
+
+export const MULTI_PASS_DEFS = [
+  { id: "groundShadow", label: "地面投影", blendMode: "multiply", defaultOpacity: 0.65, colorLabel: 6 },
+  { id: "base", label: "素模基底", blendMode: "normal", defaultOpacity: null, colorLabel: null },
+  { id: "shadow", label: "阴影层", blendMode: "multiply", defaultOpacity: 0.78, colorLabel: 5 },
+  { id: "rim", label: "轮廓高光", blendMode: "screen", defaultOpacity: 0.85, colorLabel: 3 },
+  { id: "lineart", label: "结构线稿", blendMode: "multiply", defaultOpacity: 0.96, colorLabel: 1 }
+];
 
 let stampImageSupported = null; // null = untested, true/false = cached per WebView lifecycle
 
@@ -29,16 +44,6 @@ export function getStampImageSupport() {
 
 export function resetStampImageSupportCache() {
   stampImageSupported = null;
-}
-
-export function bytesToBase64(bytes) {
-  const chunkSize = 16384;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    binary += String.fromCharCode.apply(null, slice);
-  }
-  return btoa(binary);
 }
 
 // Convert a sub-tile of top-down straight RGBA8 into premultiplied RGBA8 (strictly rgb <= a)
@@ -114,7 +119,6 @@ export function flipYAndPremultiply(bottomUpRgba, width, height) {
 }
 
 // Compute centered stamp rect on the canvas preserving the 3D viewport aspect ratio.
-// Respects both the document bounds and the host `layers.stampImage` 2048x2048 edge cap.
 export function computeStampRect(docW, docH, viewportAspect, maxEdge = 1536) {
   const safeAspect = Math.max(0.4, Math.min(2.5, Number(viewportAspect) || 1));
   const cappedEdge = Math.max(1, Math.min(STAMP_IMAGE_MAX_EDGE, Math.round(Number(maxEdge) || 1536)));
@@ -148,22 +152,38 @@ function stripDataUrlPrefix(dataUrl) {
   return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
-function canvasToPngBase64(canvas) {
-  return stripDataUrlPrefix(canvas.toDataURL("image/png"));
+async function canvasToMimeBase64Async(canvas, mime, quality) {
+  if (canvas && typeof canvas.toBlob === "function") {
+    try {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
+      if (blob && blob.size > 0 && typeof blob.arrayBuffer === "function") {
+        const buf = await blob.arrayBuffer();
+        return bytesToBase64(new Uint8Array(buf));
+      }
+    } catch (_) {
+      // Fall through to synchronous toDataURL
+    }
+  }
+  const url = canvas.toDataURL(mime, quality);
+  if (mime === "image/webp" && !url.startsWith("data:image/webp;base64,")) {
+    return null;
+  }
+  return stripDataUrlPrefix(url);
 }
 
-// Encode transparent canvas as raw Base64 PNG (falls back to WebP only if PNG ever exceeds 16 MiB)
-function encodeStampImageBase64(canvas) {
-  const pngBase64 = canvasToPngBase64(canvas);
+async function canvasToPngBase64Async(canvas) {
+  return await canvasToMimeBase64Async(canvas, "image/png");
+}
+
+// Async non-blocking encode (falls back to WebP only if PNG ever exceeds 16 MiB)
+async function encodeStampImageBase64Async(canvas) {
+  const pngBase64 = await canvasToPngBase64Async(canvas);
   const approxBytes = Math.ceil((pngBase64.length * 3) / 4);
   if (approxBytes <= STAMP_IMAGE_MAX_BYTES) {
     return pngBase64;
   }
-  const webpUrl = canvas.toDataURL("image/webp", 0.92);
-  if (webpUrl.startsWith("data:image/webp;base64,")) {
-    return stripDataUrlPrefix(webpUrl);
-  }
-  return pngBase64;
+  const webpBase64 = await canvasToMimeBase64Async(canvas, "image/webp", 0.92);
+  return webpBase64 || pngBase64;
 }
 
 function makeSuggestedPngName(modelLabel) {
@@ -175,7 +195,7 @@ function makeSuggestedPngName(modelLabel) {
 }
 
 async function callHostAsync(method, args) {
-  if (!window.reverie || typeof window.reverie.invokeAsync !== "function") {
+  if (typeof window === "undefined" || !window.reverie || typeof window.reverie.invokeAsync !== "function") {
     return { ok: false, error: "host bridge unavailable (preview mode)" };
   }
   try {
@@ -186,14 +206,11 @@ async function callHostAsync(method, args) {
   }
 }
 
-// Side-effect-free probe for `layers.stampImage` (ReveriePaint #316 / commit 4aa8ff78).
-// Passing `{ x: "probe" }` fails argument validation BEFORE any engine/layer/bitmap work on hosts
-// that support it ("x must be a number"), and fails method lookup ("unknown method") on older hosts.
 export async function probeStampImageSupport(force = false) {
   if (!force && stampImageSupported !== null) {
     return stampImageSupported;
   }
-  if (!window.reverie || typeof window.reverie.invokeAsync !== "function") {
+  if (typeof window === "undefined" || !window.reverie || typeof window.reverie.invokeAsync !== "function") {
     return null;
   }
   const res = await callHostAsync("layers.stampImage", { x: "probe" });
@@ -202,7 +219,6 @@ export async function probeStampImageSupport(force = false) {
   } else if (isUnknownMethodError(res.error)) {
     stampImageSupported = false;
   } else if (isPermissionError(res.error)) {
-    // Keep null so we don't misclassify a transient permission denial as missing API
     return stampImageSupported;
   } else if (typeof res.error === "string" && !/host bridge unavailable/i.test(res.error)) {
     stampImageSupported = true;
@@ -243,16 +259,27 @@ export async function queryDocumentStatus(options = {}) {
   };
 }
 
-export async function exportTransparentPng({ scene, viewportAspect, exportLongEdge, includeGrid, modelId, onProgress }) {
+export async function exportTransparentPng({
+  scene,
+  viewportAspect,
+  zoomMul = 1.0,
+  exportLongEdge,
+  includeGrid,
+  sobelInk = false,
+  modelId,
+  onProgress
+}) {
   const { width, height } = computeExportSize(viewportAspect, exportLongEdge || 1536);
   if (onProgress) onProgress(`正在离屏渲染 ${width}×${height} 透明 PNG...`);
 
-  const offscreen = scene.captureTransparentCanvas(width, height, !!includeGrid);
-  const pngBase64 = canvasToPngBase64(offscreen);
+  const offscreen = scene.captureTransparentCanvas(width, height, !!includeGrid, {
+    zoomMul,
+    sobelInk: !!sobelInk
+  });
+  const pngBase64 = await canvasToPngBase64Async(offscreen);
   const suggestedName = makeSuggestedPngName(modelId);
 
-  if (!window.reverie || typeof window.reverie.invokeAsync !== "function") {
-    // Browser preview fallback: trigger local download
+  if (typeof window === "undefined" || !window.reverie || typeof window.reverie.invokeAsync !== "function") {
     const a = document.createElement("a");
     a.href = "data:image/png;base64," + pngBase64;
     a.download = suggestedName;
@@ -280,29 +307,52 @@ export async function exportTransparentPng({ scene, viewportAspect, exportLongEd
   };
 }
 
-export async function pollFileSaveStatus(jobId, onSettled) {
-  if (!jobId) return;
+export function pollFileSaveStatus(jobId, onSettled) {
+  if (!jobId) return () => {};
   let attempts = 0;
+  let stopped = false;
   const maxAttempts = 120; // ~72s max gentle polling
   const timer = setInterval(async () => {
+    if (stopped) {
+      clearInterval(timer);
+      return;
+    }
     attempts++;
     const res = await callHostAsync("file.read", { jobId });
+    if (stopped) return;
     if (!res.ok || !res.value) {
-      if (attempts >= maxAttempts) clearInterval(timer);
+      if (attempts >= maxAttempts) {
+        stopped = true;
+        clearInterval(timer);
+        await callHostAsync("file.cancel", { jobId });
+        if (onSettled) onSettled("timeout", "保存等待超时");
+      }
       return;
     }
     const state = res.value.state;
     if (state === "done" || state === "cancelled" || state === "error" || state === "timeout") {
+      stopped = true;
       clearInterval(timer);
       if (onSettled) onSettled(state, res.value.error || null);
     } else if (attempts >= maxAttempts) {
+      stopped = true;
       clearInterval(timer);
+      await callHostAsync("file.cancel", { jobId });
+      if (onSettled) onSettled("timeout", "保存等待超时");
     }
   }, 600);
+
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }
 
-async function applyLayerStyle(layerIndex, safeOpacity, safeColorLabel) {
+async function applyLayerStyle(layerIndex, safeOpacity, safeColorLabel, blendMode = "normal") {
   // Best-effort reference styling; never fail after pixels already landed
+  if (blendMode && blendMode !== "normal") {
+    await callHostAsync("layers.setBlendMode", { index: layerIndex, mode: blendMode });
+  }
   if (safeOpacity < 0.999) {
     await callHostAsync("layers.setOpacity", { index: layerIndex, opacity: safeOpacity });
   }
@@ -316,14 +366,86 @@ async function cleanupEmptyLayer(layerIndex) {
   await callHostAsync("layers.remove", { index: layerIndex });
 }
 
+async function writeCanvasToLayer({ canvas, layerIndex, rect, docCanPixelWrite, onProgress }) {
+  if (stampImageSupported !== false) {
+    const stampBase64 = await encodeStampImageBase64Async(canvas);
+    const stampRes = await callHostAsync("layers.stampImage", {
+      index: layerIndex,
+      x: rect.x,
+      y: rect.y,
+      data: stampBase64
+    });
+    if (stampRes.ok) {
+      stampImageSupported = true;
+      return {
+        ok: true,
+        mode: "stampImage",
+        layerIndex: stampRes.value && typeof stampRes.value.index === "number" ? stampRes.value.index : layerIndex,
+        width: (stampRes.value && stampRes.value.width) || rect.width,
+        height: (stampRes.value && stampRes.value.height) || rect.height
+      };
+    }
+    if (isUnknownMethodError(stampRes.error)) {
+      stampImageSupported = false;
+    } else {
+      return { ok: false, error: stampRes.error || "layers.stampImage 失败" };
+    }
+  }
+
+  if (!docCanPixelWrite) {
+    return { ok: false, legacyTooLarge: true, error: "当前宿主不支持 >4M 直写" };
+  }
+
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, rect.width, rect.height).data;
+  const cols = Math.ceil(rect.width / SAFE_TILE_EDGE);
+  const rows = Math.ceil(rect.height / SAFE_TILE_EDGE);
+  const totalTiles = cols * rows;
+  let tilesProcessed = 0;
+  let tilesWritten = 0;
+
+  for (let ty = 0; ty < rect.height; ty += SAFE_TILE_EDGE) {
+    const th = Math.min(SAFE_TILE_EDGE, rect.height - ty);
+    for (let tx = 0; tx < rect.width; tx += SAFE_TILE_EDGE) {
+      const tw = Math.min(SAFE_TILE_EDGE, rect.width - tx);
+      tilesProcessed++;
+
+      const tile = straightRgbaToPremulTile(imgData, rect.width, tx, ty, tw, th);
+      if (!tile.hasPixels) continue;
+
+      if (onProgress) onProgress(`正在写入像素块 (${tilesProcessed}/${totalTiles})...`);
+      const b64 = bytesToBase64(tile.bytes);
+      const writeRes = await callHostAsync("pixels.write", {
+        index: layerIndex,
+        x: rect.x + tx,
+        y: rect.y + ty,
+        width: tw,
+        height: th,
+        data: b64
+      });
+      if (!writeRes.ok) {
+        return {
+          ok: false,
+          tilesWritten,
+          error: `pixels.write 失败 (${tx},${ty}): ${writeRes.error || "unknown"}`
+        };
+      }
+      tilesWritten++;
+    }
+  }
+  return { ok: true, mode: "pixelsWrite", layerIndex, tilesWritten, width: rect.width, height: rect.height };
+}
+
 export async function executeSmartStamp({
   scene,
   viewportAspect,
+  zoomMul = 1.0,
   layerName,
   opacity,
   colorLabel,
   autoTransform,
   includeGrid,
+  sobelInk = false,
   exportLongEdge,
   modelId,
   panelId = "studio",
@@ -343,8 +465,10 @@ export async function executeSmartStamp({
     const res = await exportTransparentPng({
       scene,
       viewportAspect,
+      zoomMul,
       exportLongEdge,
       includeGrid,
+      sobelInk,
       modelId,
       onProgress
     });
@@ -352,13 +476,14 @@ export async function executeSmartStamp({
     return res;
   }
 
-  // Compute centered stamp rect (width & height strictly <= 2048, intersecting canvas)
   const rect = computeStampRect(doc.width, doc.height, viewportAspect, exportLongEdge || 1536);
 
   if (onProgress) onProgress(`正在离屏渲染 ${rect.width}×${rect.height}...`);
-  const offscreen = scene.captureTransparentCanvas(rect.width, rect.height, !!includeGrid);
+  const offscreen = scene.captureTransparentCanvas(rect.width, rect.height, !!includeGrid, {
+    zoomMul,
+    sobelInk: !!sobelInk
+  });
 
-  // Create fresh editable raster layer first (layers.stampImage composites onto an existing layer)
   if (onProgress) onProgress("正在新建参考图层...");
   const createRes = await callHostAsync("layers.create", { name: safeLayerName });
   if (!createRes.ok || !createRes.value || typeof createRes.value.index !== "number") {
@@ -366,116 +491,153 @@ export async function executeSmartStamp({
   }
   const layerIndex = createRes.value.index;
 
-  let cachedStampBase64 = null;
+  if (onProgress) onProgress("正在合成参考图层...");
+  const writeRes = await writeCanvasToLayer({
+    canvas: offscreen,
+    layerIndex,
+    rect,
+    docCanPixelWrite: doc.canPixelWrite,
+    onProgress
+  });
 
-  // ---- Branch 1: Primary `layers.stampImage` (ReveriePaint #316, no 4M document pixel cap) ----
-  if (stampImageSupported !== false) {
-    cachedStampBase64 = encodeStampImageBase64(offscreen);
-    if (onProgress) onProgress("正在合成图层 (stampImage)...");
-    const stampRes = await callHostAsync("layers.stampImage", {
-      index: layerIndex,
-      x: rect.x,
-      y: rect.y,
-      data: cachedStampBase64
-    });
-
-    if (stampRes.ok) {
-      stampImageSupported = true;
-      await applyLayerStyle(layerIndex, safeOpacity, safeColorLabel);
-      await finalizePostStamp(autoTransform, panelId, "chi3d 已落图，可用原生变换框摆位");
+  if (!writeRes.ok) {
+    if (writeRes.legacyTooLarge) {
+      await cleanupEmptyLayer(layerIndex);
+      const pngBase64 = await canvasToPngBase64Async(offscreen);
+      const suggestedName = makeSuggestedPngName(modelId);
+      if (onProgress) onProgress("当前宿主不支持 >4M 直写，正在保存透明 PNG...");
+      const saveRes = await callHostAsync("file.save", {
+        name: suggestedName,
+        mimeType: "image/png",
+        data: pngBase64
+      });
+      if (!saveRes.ok || !saveRes.value) {
+        return { ok: false, error: saveRes.error || "file.save 失败" };
+      }
       return {
         ok: true,
-        mode: "stampImage",
-        layerIndex: stampRes.value && typeof stampRes.value.index === "number" ? stampRes.value.index : layerIndex,
-        width: (stampRes.value && stampRes.value.width) || rect.width,
-        height: (stampRes.value && stampRes.value.height) || rect.height
+        mode: "pngExport",
+        fallbackReason: "legacy_host_4m",
+        jobId: saveRes.value.jobId,
+        name: saveRes.value.name || suggestedName,
+        width: rect.width,
+        height: rect.height
       };
     }
-
-    if (isUnknownMethodError(stampRes.error)) {
-      stampImageSupported = false;
-    } else {
-      await cleanupEmptyLayer(layerIndex);
-      return { ok: false, error: stampRes.error || "layers.stampImage 失败" };
-    }
+    if (!writeRes.tilesWritten) await cleanupEmptyLayer(layerIndex);
+    return { ok: false, error: writeRes.error };
   }
 
-  // ---- Branch 2: Legacy host (> 4M px canvas) -> remove empty layer & save transparent PNG ----
-  if (!doc.canPixelWrite) {
-    await cleanupEmptyLayer(layerIndex);
-    const pngBase64 = canvasToPngBase64(offscreen);
-    const suggestedName = makeSuggestedPngName(modelId);
-    if (onProgress) onProgress("当前宿主不支持 >4M 直写，正在保存透明 PNG...");
-    const saveRes = await callHostAsync("file.save", {
-      name: suggestedName,
-      mimeType: "image/png",
-      data: pngBase64
-    });
-    if (!saveRes.ok || !saveRes.value) {
-      return { ok: false, error: saveRes.error || "file.save 失败" };
-    }
-    return {
-      ok: true,
-      mode: "pngExport",
-      fallbackReason: "legacy_host_4m",
-      jobId: saveRes.value.jobId,
-      name: saveRes.value.name || suggestedName,
-      width: rect.width,
-      height: rect.height
-    };
-  }
-
-  // ---- Branch 3: Legacy host (<= 4M px canvas) -> tiled premultiplied RGBA8 `pixels.write` ----
-  const ctx = offscreen.getContext("2d", { willReadFrequently: true });
-  const imgData = ctx.getImageData(0, 0, rect.width, rect.height).data;
-
-  // Tile write (each tile <= 768x768 = 589,824 px <= 1,048,576 limit), skipping empty transparent tiles
-  const cols = Math.ceil(rect.width / SAFE_TILE_EDGE);
-  const rows = Math.ceil(rect.height / SAFE_TILE_EDGE);
-  const totalTiles = cols * rows;
-  let tilesProcessed = 0;
-  let tilesWritten = 0;
-
-  for (let ty = 0; ty < rect.height; ty += SAFE_TILE_EDGE) {
-    const th = Math.min(SAFE_TILE_EDGE, rect.height - ty);
-    for (let tx = 0; tx < rect.width; tx += SAFE_TILE_EDGE) {
-      const tw = Math.min(SAFE_TILE_EDGE, rect.width - tx);
-      tilesProcessed++;
-
-      const tile = straightRgbaToPremulTile(imgData, rect.width, tx, ty, tw, th);
-      if (!tile.hasPixels) continue;
-
-      if (onProgress) {
-        onProgress(`正在写入像素块 (${tilesProcessed}/${totalTiles})...`);
-      }
-      const b64 = bytesToBase64(tile.bytes);
-      const writeRes = await callHostAsync("pixels.write", {
-        index: layerIndex,
-        x: rect.x + tx,
-        y: rect.y + ty,
-        width: tw,
-        height: th,
-        data: b64
-      });
-      if (!writeRes.ok) {
-        if (tilesWritten === 0) await cleanupEmptyLayer(layerIndex);
-        return {
-          ok: false,
-          error: `pixels.write 失败 (${tx},${ty}): ${writeRes.error || "unknown"}`
-        };
-      }
-      tilesWritten++;
-    }
-  }
-
-  await applyLayerStyle(layerIndex, safeOpacity, safeColorLabel);
+  await applyLayerStyle(writeRes.layerIndex, safeOpacity, safeColorLabel, "normal");
   await finalizePostStamp(autoTransform, panelId, "chi3d 已落图，可用原生变换框摆位");
+  return writeRes;
+}
+
+/**
+ * Studio Multi-Pass Layer-Group Stamping (REVP Native):
+ * Renders separated passes (Ground Shadow, Base Clay, Cel Shadow, Rim Highlight, Sobel Ink),
+ * stamps each into its own layer with proper Blend Mode & Opacity, and groups them via `layers.group`.
+ */
+export async function executeMultiPassStamp({
+  scene,
+  viewportAspect,
+  zoomMul = 1.0,
+  layerName,
+  opacity,
+  colorLabel,
+  autoTransform,
+  includeGrid,
+  exportLongEdge,
+  passes = ["groundShadow", "base", "shadow", "rim", "lineart"],
+  panelId = "studio",
+  onProgress
+}) {
+  const doc = await queryDocumentStatus();
+  if (!doc.ok) {
+    return { ok: false, error: doc.error || "无法读取当前画布信息" };
+  }
+  if (!doc.canDirectWrite) {
+    return { ok: false, error: "当前画布或宿主版本不支持多通道图层直写，请切换单层或导出透明 PNG" };
+  }
+
+  const activeSet = new Set(Array.isArray(passes) && passes.length > 0 ? passes : ["base", "lineart"]);
+  const orderedDefs = MULTI_PASS_DEFS.filter((d) => activeSet.has(d.id));
+  if (orderedDefs.length === 0) {
+    return { ok: false, error: "请至少勾选一个输出通道" };
+  }
+
+  const safeGroupName = (String(layerName || "").trim() || "3D参考组").slice(0, 36);
+  const safeBaseOpacity = Math.max(0.05, Math.min(1, Number(opacity) || 0.85));
+  const safeBaseColor = Math.max(0, Math.min(8, Math.round(Number(colorLabel) || 0)));
+  const rect = computeStampRect(doc.width, doc.height, viewportAspect, exportLongEdge || 1536);
+
+  if (onProgress) onProgress(`正在离屏渲染 ${orderedDefs.length} 个通道 (${rect.width}×${rect.height})...`);
+  const renderedMap = scene.captureMultiPassCanvases(rect.width, rect.height, !!includeGrid, {
+    zoomMul,
+    passes: orderedDefs.map((d) => d.id)
+  });
+
+  const createdIndices = [];
+  for (let i = 0; i < orderedDefs.length; i++) {
+    const def = orderedDefs[i];
+    const passCanvas = renderedMap && renderedMap[def.id];
+    if (!passCanvas) continue;
+
+    if (onProgress) onProgress(`正在写入通道 ${i + 1}/${orderedDefs.length}：${def.label}...`);
+    const createRes = await callHostAsync("layers.create", {
+      name: `${safeGroupName}_${def.label}`.slice(0, 48)
+    });
+    if (!createRes.ok || !createRes.value || typeof createRes.value.index !== "number") {
+      return { ok: false, error: createRes.error || `新建 ${def.label} 图层失败` };
+    }
+    const layerIdx = createRes.value.index;
+
+    const writeRes = await writeCanvasToLayer({
+      canvas: passCanvas,
+      layerIndex: layerIdx,
+      rect,
+      docCanPixelWrite: doc.canPixelWrite,
+      onProgress
+    });
+    if (!writeRes.ok) {
+      await cleanupEmptyLayer(layerIdx);
+      return { ok: false, error: `${def.label} 写入失败：${writeRes.error}` };
+    }
+
+    const passOpacity = def.defaultOpacity !== null ? def.defaultOpacity : safeBaseOpacity;
+    const passColor = def.colorLabel !== null ? def.colorLabel : safeBaseColor;
+    await applyLayerStyle(writeRes.layerIndex, passOpacity, passColor, def.blendMode);
+    createdIndices.push(writeRes.layerIndex);
+  }
+
+  if (createdIndices.length === 0) {
+    return { ok: false, error: "未生成有效通道图像" };
+  }
+
+  let grouped = false;
+  if (createdIndices.length > 1) {
+    if (onProgress) onProgress("正在打组整理多通道图层...");
+    const grpRes = await callHostAsync("layers.group", {
+      indices: createdIndices,
+      name: safeGroupName
+    });
+    grouped = Boolean(grpRes && grpRes.ok);
+  }
+
+  await finalizePostStamp(
+    autoTransform,
+    panelId,
+    grouped
+      ? `chi3d 已生成「${safeGroupName}」${createdIndices.length} 通道图层组`
+      : `chi3d 已写入 ${createdIndices.length} 个分通道参考图层`
+  );
 
   return {
     ok: true,
-    mode: "pixelsWrite",
-    layerIndex,
-    tilesWritten,
+    mode: "multiPass",
+    layerIndices: createdIndices,
+    passCount: createdIndices.length,
+    grouped,
     width: rect.width,
     height: rect.height
   };
@@ -485,12 +647,11 @@ async function finalizePostStamp(autoTransform, panelId, toastMessage) {
   if (autoTransform) {
     await callHostAsync("tool.select", { tool: "transform" });
     await callHostAsync("ui.toast", { message: toastMessage });
-    // Collapse panel smoothly so user sees the transform handles immediately
     const collapseRes = await callHostAsync("panel.setBounds", { id: panelId, collapsed: true });
-    if (!collapseRes.ok && window.reverie && typeof window.reverie.closePanel === "function") {
+    if (!collapseRes.ok && typeof window !== "undefined" && window.reverie && typeof window.reverie.closePanel === "function") {
       window.reverie.closePanel();
     }
   } else {
-    await callHostAsync("ui.toast", { message: "chi3d 已写入新参考图层" });
+    await callHostAsync("ui.toast", { message: toastMessage || "chi3d 已写入新参考图层" });
   }
 }

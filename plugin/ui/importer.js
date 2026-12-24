@@ -1,15 +1,18 @@
 // chi3d (xnye.chi3d) - Offline external 3D model importer
-// Supports .glb / .vrm / .obj / MMD .pmx / unencrypted YSM & Bedrock .geo.json / .zip packs.
-// Normalizes imported geometry onto ground y = 0 and extracts humanoid bones when present.
+// Supports .glb / .gltf / .vrm (0.x & 1.0) / .obj / MMD .pmx / unencrypted YSM & Bedrock .geo.json / .zip packs.
+// Normalizes imported geometry onto ground y = 0 and extracts humanoid bones (preferring VRM metadata).
 
 import * as THREE from "./vendor/three.module.min.js";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { OBJLoader } from "./vendor/OBJLoader.js";
+import { base64ToArrayBuffer } from "./utils.js";
 import {
   parsePmxBuffer,
   parseBedrockGeoJson,
   parseZipModelBuffer
 } from "./extra-loaders.js";
+
+export { base64ToArrayBuffer };
 
 const BONE_MATCHERS = [
   { id: "hips", label: "骨盆 / 重心", re: /^(hips?|pelvis|mixamorig:?hips|j_bip_c_hips|センター|グルーブ|下半身|center|groove|lower_?body|waist|allbody|root)$/i },
@@ -30,6 +33,30 @@ const BONE_MATCHERS = [
   { id: "rKnee", label: "右小腿", re: /^(right_?lower_?leg|lower_?leg_?r|calf_?r|shin_?r|r_?calf|mixamorig:?rightleg|j_bip_r_lowerleg|右ひざ|knee_?r|right_?shin|rightshin)$/i },
   { id: "rFoot", label: "右脚", re: /^(right_?foot|foot_?r|r_?foot|mixamorig:?rightfoot|j_bip_r_foot|右足首|ankle_?r|rightfoot)$/i }
 ];
+
+const BONE_MATCHER_BY_ID = Object.fromEntries(BONE_MATCHERS.map((m) => [m.id, m]));
+
+// Map official VRM 0.x & VRM 1.0 humanoid bone keys directly to chi3d joint IDs
+const VRM_HUMANOID_TO_ID = {
+  hips: "hips",
+  spine: "spine",
+  chest: "chest",
+  upperChest: "chest",
+  neck: "neck",
+  head: "head",
+  leftUpperArm: "lShoulder",
+  leftLowerArm: "lElbow",
+  leftHand: "lHand",
+  rightUpperArm: "rShoulder",
+  rightLowerArm: "rElbow",
+  rightHand: "rHand",
+  leftUpperLeg: "lHip",
+  leftLowerLeg: "lKnee",
+  leftFoot: "lFoot",
+  rightUpperLeg: "rHip",
+  rightLowerLeg: "rKnee",
+  rightFoot: "rFoot"
+};
 
 function classifyBone(boneName, altName = "") {
   const candidates = [String(boneName || "").trim(), String(altName || "").trim()].filter(Boolean);
@@ -66,13 +93,47 @@ function classifyBone(boneName, altName = "") {
   return null;
 }
 
-export function base64ToArrayBuffer(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
+async function extractVrmHumanoidBones(gltf) {
+  const parser = gltf && gltf.parser;
+  const exts = parser && parser.json && parser.json.extensions;
+  if (!exts) return { isVrm0: false, isVrm1: false, vrmBones: null };
+
+  const vrm0 = exts.VRM && exts.VRM.humanoid && Array.isArray(exts.VRM.humanoid.humanBones)
+    ? exts.VRM.humanoid.humanBones
+    : null;
+  const vrm1 = exts.VRMC_vrm && exts.VRMC_vrm.humanoid && exts.VRMC_vrm.humanoid.humanBones
+    ? exts.VRMC_vrm.humanoid.humanBones
+    : null;
+
+  const isVrm0 = Boolean(exts.VRM);
+  const isVrm1 = Boolean(exts.VRMC_vrm);
+  const vrmBones = new Map();
+
+  if (vrm1 && typeof parser.getDependency === "function") {
+    for (const [vrmKey, entry] of Object.entries(vrm1)) {
+      const targetId = VRM_HUMANOID_TO_ID[vrmKey];
+      if (!targetId || !entry || typeof entry.node !== "number") continue;
+      // Prefer "chest" over "upperChest" only if not yet mapped (or prefer upperChest if chest absent)
+      if (vrmBones.has(targetId) && vrmKey === "upperChest") continue;
+      try {
+        const node = await parser.getDependency("node", entry.node);
+        if (node) vrmBones.set(targetId, node);
+      } catch (_) {}
+    }
+  } else if (vrm0 && typeof parser.getDependency === "function") {
+    for (const entry of vrm0) {
+      if (!entry || typeof entry.bone !== "string" || typeof entry.node !== "number") continue;
+      const targetId = VRM_HUMANOID_TO_ID[entry.bone];
+      if (!targetId) continue;
+      if (vrmBones.has(targetId) && entry.bone === "upperChest") continue;
+      try {
+        const node = await parser.getDependency("node", entry.node);
+        if (node) vrmBones.set(targetId, node);
+      } catch (_) {}
+    }
   }
-  return bytes.buffer;
+
+  return { isVrm0, isVrm1, vrmBones: vrmBones.size > 0 ? vrmBones : null };
 }
 
 async function parseCoreFormat(fileName, arrayBuffer) {
@@ -88,9 +149,20 @@ async function parseCoreFormat(fileName, arrayBuffer) {
   if (lower.endsWith(".glb") || lower.endsWith(".vrm") || lower.endsWith(".gltf")) {
     const loader = new GLTFLoader();
     const gltf = await loader.parseAsync(arrayBuffer, "");
-    const scene = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
-    const fmt = lower.endsWith(".vrm") ? "VRM" : "GLB";
-    return { scene, format: fmt };
+    let scene = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+    const { isVrm0, isVrm1, vrmBones } = await extractVrmHumanoidBones(gltf);
+    // VRM 0.x models face -Z while Three.js / VRM 1.0 face +Z; wrap & rotate 180° around Y
+    if (scene && isVrm0 && !isVrm1) {
+      const orient = new THREE.Group();
+      orient.name = "VRM0Orient";
+      orient.rotation.y = Math.PI;
+      orient.add(scene);
+      scene = orient;
+    }
+    const fmt = (lower.endsWith(".vrm") || isVrm0 || isVrm1)
+      ? (isVrm1 ? "VRM1" : "VRM")
+      : (lower.endsWith(".gltf") ? "GLTF" : "GLB");
+    return { scene, format: fmt, vrmBones };
   }
   if (lower.endsWith(".pmx")) {
     return await parsePmxBuffer(arrayBuffer, null);
@@ -108,13 +180,14 @@ async function parseCoreFormat(fileName, arrayBuffer) {
   if (lower.endsWith(".zip")) {
     return await parseZipModelBuffer(arrayBuffer, parseCoreFormat);
   }
-  throw new Error("支持 .glb / .vrm / .obj / MMD .pmx / YSM .geo.json / .zip");
+  throw new Error("支持 .glb / .gltf / .vrm / .obj / MMD .pmx / YSM .geo.json / .zip");
 }
 
 export async function parseExternalModelBuffer(fileName, arrayBuffer) {
   const parsedRes = await parseCoreFormat(fileName, arrayBuffer);
   const loadedScene = parsedRes && parsedRes.scene ? parsedRes.scene : null;
   const format = (parsedRes && parsedRes.format) || "3D";
+  const vrmBones = parsedRes && parsedRes.vrmBones ? parsedRes.vrmBones : null;
 
   if (!loadedScene) {
     throw new Error("模型中未包含可渲染场景");
@@ -123,6 +196,9 @@ export async function parseExternalModelBuffer(fileName, arrayBuffer) {
   // Wrap inside normalized container rooted at y = 0
   const wrapper = new THREE.Group();
   wrapper.add(loadedScene);
+  if (loadedScene.userData && typeof loadedScene.userData.applyBoneAppend === "function") {
+    wrapper.userData.applyBoneAppend = loadedScene.userData.applyBoneAppend;
+  }
 
   // Preserve original materials & count meshes
   let meshCount = 0;
@@ -132,6 +208,7 @@ export async function parseExternalModelBuffer(fileName, arrayBuffer) {
       meshCount++;
       node.userData.origMaterial = node.material;
       node.userData.partRole = "body";
+      if (node.isSkinnedMesh) node.frustumCulled = false;
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       for (const m of mats) {
         if (m && m.map) hasTextures = true;
@@ -171,9 +248,29 @@ export async function parseExternalModelBuffer(fileName, arrayBuffer) {
   loadedScene.position.y -= scaledBox.min.y;
   wrapper.updateMatrixWorld(true);
 
-  // Extract articulated bones (prefer mapped humanoid bones, fallback to all bones)
+  // Extract articulated bones:
+  // 1) Official VRM 0.x / 1.0 humanoid bindings (exact, 100% reliable)
+  // 2) Regex-classified humanoid bones
+  // 3) Fallback to first 16 raw bones
   const seenIds = new Set();
   const mappedBones = [];
+  if (vrmBones) {
+    for (const m of BONE_MATCHERS) {
+      const node = vrmBones.get(m.id);
+      if (node && !seenIds.has(m.id)) {
+        seenIds.add(m.id);
+        mappedBones.push({
+          id: m.id,
+          label: m.label,
+          bone: node,
+          baseQuat: node.quaternion.clone(),
+          baseRot: { x: node.rotation.x, y: node.rotation.y, z: node.rotation.z },
+          offsetDeg: { rx: 0, ry: 0, rz: 0 }
+        });
+      }
+    }
+  }
+
   const rawBones = [];
   loadedScene.traverse((node) => {
     if (!node.isBone) return;
@@ -191,6 +288,10 @@ export async function parseExternalModelBuffer(fileName, arrayBuffer) {
       });
     }
   });
+
+  // Keep consistent anatomical ordering when mixing VRM + regex matches
+  const orderIdx = new Map(BONE_MATCHERS.map((m, i) => [m.id, i]));
+  mappedBones.sort((a, b) => (orderIdx.get(a.id) ?? 99) - (orderIdx.get(b.id) ?? 99));
 
   const joints = mappedBones.length > 0
     ? mappedBones

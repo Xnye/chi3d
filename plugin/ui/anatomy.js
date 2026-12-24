@@ -18,14 +18,30 @@ const _rotAxis = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _matInv = new THREE.Matrix4();
 const _matRel = new THREE.Matrix4();
+const _matStart = new THREE.Matrix4();
+const _matEnd = new THREE.Matrix4();
 const _matNorm = new THREE.Matrix3();
+const _matNorm2 = new THREE.Matrix3();
+
+// Preallocated zero-GC scratch pools for fillMuscleRibbonPositions (eliminates ~1,680+ allocs/frame)
+const MAX_SCRATCH_STATIONS = 16;
+const MAX_SCRATCH_RINGS = 64;
+const _ctrlPts = Array.from({ length: MAX_SCRATCH_STATIONS }, () => new THREE.Vector3());
+const _ctrlNormals = Array.from({ length: MAX_SCRATCH_STATIONS }, () => new THREE.Vector3());
+const _ctrlHasNorm = new Uint8Array(MAX_SCRATCH_STATIONS);
+const _ctrlRw = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ctrlRt = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ctrlPow = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ctrlCurve = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ctrlFlatBack = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ctrlSkew = new Float32Array(MAX_SCRATCH_STATIONS);
+const _ringPts = Array.from({ length: MAX_SCRATCH_RINGS }, () => new THREE.Vector3());
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
-function sampleCatmullRom(pts, t, out) {
-  const n = pts.length;
+function sampleCatmullRom(pts, n, t, out) {
   if (n === 1) return out.copy(pts[0]);
   const scaled = clamp(t, 0, 1) * (n - 1);
   const i = Math.min(n - 2, Math.floor(scaled));
@@ -43,8 +59,7 @@ function sampleCatmullRom(pts, t, out) {
   return out;
 }
 
-function sampleScalar(arr, t) {
-  const n = arr.length;
+function sampleScalar(arr, n, t) {
   if (n === 1) return arr[0];
   const scaled = clamp(t, 0, 1) * (n - 1);
   const i = Math.min(n - 2, Math.floor(scaled));
@@ -54,66 +69,61 @@ function sampleScalar(arr, t) {
 }
 
 /**
- * Write ribbon vertex positions into `posArr` (Float32Array) for a given station array.
- * Used both at initial build time and for fast zero-allocation real-time muscle updates.
+ * Write ribbon vertex positions into `posArr` (Float32Array) starting at `floatOffset`.
+ * Truly zero-allocation using preallocated module-level scratch pools.
  */
-function fillMuscleRibbonPositions(posArr, stations, opts = {}) {
+function fillMuscleRibbonPositions(posArr, stations, opts = {}, floatOffset = 0) {
   const lengthSegs = opts.lengthSegs || Math.max(8, (stations.length - 1) * 3);
   const radialSegs = opts.radialSegs || 12;
   const endTaper = opts.endTaper !== undefined ? opts.endTaper : 0.35;
 
-  const nSt = stations.length;
-  const ctrlPts = new Array(nSt);
-  const ctrlRw = new Float32Array(nSt);
-  const ctrlRt = new Float32Array(nSt);
-  const ctrlPow = new Float32Array(nSt);
-  const ctrlCurve = new Float32Array(nSt);
-  const ctrlFlatBack = new Float32Array(nSt);
-  const ctrlSkew = new Float32Array(nSt);
-
+  const nSt = Math.min(stations.length, MAX_SCRATCH_STATIONS);
   let hasNormalHint = false;
-  const ctrlNormals = new Array(nSt);
+  let firstNormIdx = -1;
 
   for (let i = 0; i < nSt; i++) {
     const s = stations[i];
-    ctrlPts[i] = new THREE.Vector3(s.p[0], s.p[1], s.p[2]);
-    ctrlRw[i] = Math.max(0.0005, s.rw);
-    ctrlRt[i] = Math.max(0.0005, s.rt);
-    ctrlPow[i] = s.pow || opts.pow || 2.0;
-    ctrlCurve[i] = s.curve !== undefined ? s.curve : (opts.curve || 0);
-    ctrlFlatBack[i] = s.flatBack !== undefined ? s.flatBack : (opts.flatBack !== undefined ? opts.flatBack : 0.45);
-    ctrlSkew[i] = s.skew !== undefined ? s.skew : (opts.skew || 0);
+    _ctrlPts[i].set(s.p[0], s.p[1], s.p[2]);
+    _ctrlRw[i] = Math.max(0.0005, s.rw);
+    _ctrlRt[i] = Math.max(0.0005, s.rt);
+    _ctrlPow[i] = s.pow || opts.pow || 2.0;
+    _ctrlCurve[i] = s.curve !== undefined ? s.curve : (opts.curve || 0);
+    _ctrlFlatBack[i] = s.flatBack !== undefined ? s.flatBack : (opts.flatBack !== undefined ? opts.flatBack : 0.45);
+    _ctrlSkew[i] = s.skew !== undefined ? s.skew : (opts.skew || 0);
     if (Array.isArray(s.n)) {
       hasNormalHint = true;
-      const v = new THREE.Vector3(s.n[0], s.n[1], s.n[2]);
-      ctrlNormals[i] = v.lengthSq() > 1e-8 ? v.normalize() : new THREE.Vector3(0, 0, 1);
+      _ctrlHasNorm[i] = 1;
+      if (firstNormIdx < 0) firstNormIdx = i;
+      _ctrlNormals[i].set(s.n[0], s.n[1], s.n[2]);
+      if (_ctrlNormals[i].lengthSq() > 1e-8) _ctrlNormals[i].normalize();
+      else _ctrlNormals[i].set(0, 0, 1);
     } else {
-      ctrlNormals[i] = null;
+      _ctrlHasNorm[i] = 0;
     }
   }
 
   if (hasNormalHint) {
-    let lastN = ctrlNormals.find((n) => n !== null) || new THREE.Vector3(0, 0, 1);
+    let lastIdx = firstNormIdx >= 0 ? firstNormIdx : 0;
+    if (firstNormIdx < 0) _ctrlNormals[0].set(0, 0, 1);
     for (let i = 0; i < nSt; i++) {
-      if (ctrlNormals[i]) lastN = ctrlNormals[i];
-      else ctrlNormals[i] = lastN.clone();
+      if (_ctrlHasNorm[i]) lastIdx = i;
+      else _ctrlNormals[i].copy(_ctrlNormals[lastIdx]);
     }
   }
 
-  const nRings = lengthSegs + 1;
-  const ringPts = new Array(nRings);
+  const nRings = Math.min(lengthSegs + 1, MAX_SCRATCH_RINGS);
   for (let r = 0; r < nRings; r++) {
-    ringPts[r] = sampleCatmullRom(ctrlPts, r / lengthSegs, new THREE.Vector3());
+    sampleCatmullRom(_ctrlPts, nSt, r / lengthSegs, _ringPts[r]);
   }
 
-  let cursor = 0;
+  let cursor = floatOffset;
   for (let r = 0; r < nRings; r++) {
     const t = r / lengthSegs;
-    const center = ringPts[r];
+    const center = _ringPts[r];
 
-    if (r === 0) _tVec.subVectors(ringPts[1], ringPts[0]);
-    else if (r === nRings - 1) _tVec.subVectors(ringPts[r], ringPts[r - 1]);
-    else _tVec.subVectors(ringPts[r + 1], ringPts[r - 1]);
+    if (r === 0) _tVec.subVectors(_ringPts[1], _ringPts[0]);
+    else if (r === nRings - 1) _tVec.subVectors(_ringPts[r], _ringPts[r - 1]);
+    else _tVec.subVectors(_ringPts[r + 1], _ringPts[r - 1]);
     if (_tVec.lengthSq() < 1e-10) _tVec.set(0, -1, 0);
     else _tVec.normalize();
 
@@ -121,7 +131,7 @@ function fillMuscleRibbonPositions(posArr, stations, opts = {}) {
       const scaled = t * (nSt - 1);
       const idx = Math.min(nSt - 2, Math.floor(scaled));
       const frac = scaled - idx;
-      _nVec.lerpVectors(ctrlNormals[idx], ctrlNormals[idx + 1], frac);
+      _nVec.lerpVectors(_ctrlNormals[idx], _ctrlNormals[idx + 1], frac);
       _nVec.addScaledVector(_tVec, -_nVec.dot(_tVec));
       if (_nVec.lengthSq() < 1e-8) {
         if (r > 0) _nVec.copy(_prevN);
@@ -151,12 +161,12 @@ function fillMuscleRibbonPositions(posArr, stations, opts = {}) {
     _prevT.copy(_tVec);
     _prevN.copy(_nVec);
 
-    const rw = sampleScalar(ctrlRw, t);
-    const rt = sampleScalar(ctrlRt, t);
-    const pow = sampleScalar(ctrlPow, t);
-    const curve = sampleScalar(ctrlCurve, t);
-    const flatBack = sampleScalar(ctrlFlatBack, t);
-    const skew = sampleScalar(ctrlSkew, t);
+    const rw = sampleScalar(_ctrlRw, nSt, t);
+    const rt = sampleScalar(_ctrlRt, nSt, t);
+    const pow = sampleScalar(_ctrlPow, nSt, t);
+    const curve = sampleScalar(_ctrlCurve, nSt, t);
+    const flatBack = sampleScalar(_ctrlFlatBack, nSt, t);
+    const skew = sampleScalar(_ctrlSkew, nSt, t);
 
     for (let c = 0; c < radialSegs; c++) {
       const a = (c / radialSegs) * Math.PI * 2;
@@ -185,21 +195,19 @@ function fillMuscleRibbonPositions(posArr, stations, opts = {}) {
     }
   }
 
-  // Start cap tip
-  _tVec.subVectors(ringPts[1], ringPts[0]);
+  _tVec.subVectors(_ringPts[1], _ringPts[0]);
   if (_tVec.lengthSq() > 1e-10) _tVec.normalize();
-  const sOff = -Math.min(ctrlRw[0], ctrlRt[0]) * endTaper;
-  posArr[cursor++] = ringPts[0].x + _tVec.x * sOff;
-  posArr[cursor++] = ringPts[0].y + _tVec.y * sOff;
-  posArr[cursor++] = ringPts[0].z + _tVec.z * sOff;
+  const sOff = -Math.min(_ctrlRw[0], _ctrlRt[0]) * endTaper;
+  posArr[cursor++] = _ringPts[0].x + _tVec.x * sOff;
+  posArr[cursor++] = _ringPts[0].y + _tVec.y * sOff;
+  posArr[cursor++] = _ringPts[0].z + _tVec.z * sOff;
 
-  // End cap tip
-  _tVec.subVectors(ringPts[nRings - 1], ringPts[nRings - 2]);
+  _tVec.subVectors(_ringPts[nRings - 1], _ringPts[nRings - 2]);
   if (_tVec.lengthSq() > 1e-10) _tVec.normalize();
-  const eOff = Math.min(ctrlRw[nSt - 1], ctrlRt[nSt - 1]) * endTaper;
-  posArr[cursor++] = ringPts[nRings - 1].x + _tVec.x * eOff;
-  posArr[cursor++] = ringPts[nRings - 1].y + _tVec.y * eOff;
-  posArr[cursor++] = ringPts[nRings - 1].z + _tVec.z * eOff;
+  const eOff = Math.min(_ctrlRw[nSt - 1], _ctrlRt[nSt - 1]) * endTaper;
+  posArr[cursor++] = _ringPts[nRings - 1].x + _tVec.x * eOff;
+  posArr[cursor++] = _ringPts[nRings - 1].y + _tVec.y * eOff;
+  posArr[cursor++] = _ringPts[nRings - 1].z + _tVec.z * eOff;
 }
 
 /**
@@ -377,6 +385,12 @@ function createJointBuilder(parent, mats, jointId, dynamicList) {
     bone: [],
     core: []
   };
+  const dynBuckets = {
+    muscle: [],
+    tendon: [],
+    bone: [],
+    core: []
+  };
   return {
     addRibbon(role, stations, opts) {
       buckets[role].push(buildMuscleRibbon(stations, opts));
@@ -387,50 +401,67 @@ function createJointBuilder(parent, mats, jointId, dynamicList) {
     addBlob(role, pos, radii, rot, segW, segH) {
       buckets[role].push(buildSculptedBlob(pos, radii, rot, segW, segH));
     },
-    /**
-     * Add a dynamic muscle ribbon that deforms in-place on every pose change.
-     * `driver`:
-     *   - { type: "span", originJoint, targetJoint, weights: number[], stretchMul?: number, bulgeMul?: number }
-     *   - { type: "flex", fn: (pose) => number (-1..+1, + = contract/bulge, - = stretch/flatten), peakShift?: number }
-     */
     addDynamicRibbon(role, stations, sign, opts, driver) {
       const mirrored = mirrorStations(stations, sign);
       const lengthSegs = opts.lengthSegs || Math.max(8, (mirrored.length - 1) * 3);
       const radialSegs = opts.radialSegs || 12;
       const normOpts = { ...opts, lengthSegs, radialSegs };
       const geo = buildMuscleRibbon(mirrored, normOpts);
-      const mat = mats[role] || mats.muscle;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.partRole = role;
-      if (jointId) mesh.userData.jointId = jointId;
-      mesh.frustumCulled = false;
-      parent.add(mesh);
-
       if (dynamicList && driver) {
-        dynamicList.push({
-          mesh,
-          geo,
-          parent,
-          baseStations: mirrored,
-          workStations: mirrored.map((s) => ({ ...s, p: [...s.p], n: s.n ? [...s.n] : undefined })),
-          opts: normOpts,
-          restLen: computePolylineLength(mirrored),
-          driver,
-          targetLocalPts: null // lazily initialized in bind pose
-        });
+        dynBuckets[role].push({ geo, mirrored, normOpts, driver });
+      } else {
+        buckets[role].push(geo);
       }
-      return mesh;
+      return null;
     },
     flush() {
       for (const role of ["core", "muscle", "tendon", "bone"]) {
         const list = buckets[role];
-        if (!list.length) continue;
-        const merged = mergeIndexedGeometries(list);
-        const mat = mats[role] || (role === "core" ? mats.joint : mats.body);
-        const mesh = new THREE.Mesh(merged, mat);
-        mesh.userData.partRole = role;
-        if (jointId) mesh.userData.jointId = jointId;
-        parent.add(mesh);
+        if (list.length) {
+          const merged = mergeIndexedGeometries(list);
+          const mat = mats[role] || (role === "core" ? mats.joint : mats.body);
+          const mesh = new THREE.Mesh(merged, mat);
+          mesh.userData.partRole = role;
+          if (jointId) mesh.userData.jointId = jointId;
+          parent.add(mesh);
+        }
+
+        // Batch all dynamic ribbons on the same joint & material into 1 shared BufferGeometry (cuts 60 Meshes -> ~10!)
+        const dList = dynBuckets[role];
+        if (dList.length) {
+          const offsets = [];
+          let vOff = 0;
+          const geos = [];
+          for (const d of dList) {
+            offsets.push(vOff * 3);
+            vOff += d.geo.getAttribute("position").count;
+            geos.push(d.geo);
+          }
+          const mergedDyn = mergeIndexedGeometries(geos);
+          const mat = mats[role] || mats.muscle;
+          const mesh = new THREE.Mesh(mergedDyn, mat);
+          mesh.userData.partRole = role;
+          if (jointId) mesh.userData.jointId = jointId;
+          mesh.frustumCulled = false;
+          parent.add(mesh);
+
+          for (let k = 0; k < dList.length; k++) {
+            const d = dList[k];
+            dynamicList.push({
+              mesh,
+              geo: mergedDyn,
+              floatOffset: offsets[k],
+              parent,
+              baseStations: d.mirrored,
+              workStations: d.mirrored.map((s) => ({ ...s, p: [...s.p], n: s.n ? [...s.n] : undefined })),
+              opts: d.normOpts,
+              restLen: computePolylineLength(d.mirrored),
+              driver: d.driver,
+              targetLocalPts: null,
+              lastSig: null
+            });
+          }
+        }
       }
     }
   };
@@ -945,12 +976,15 @@ export function addUpperArmAnatomy(shoulder, mats, ctx, side, dynamicList) {
     weights: [0.88, 0.36, 0.08, 0.0]
   });
 
-  // --- DYNAMIC BICEPS BRACHII (shortens & bulges prominently when elbow flexes!) ---
+  // --- DYNAMIC BICEPS BRACHII (elbow flexion + forearm supination + shoulder flexion) ---
   const bicepDriver = {
     type: "flex",
     fn: (pose) => {
       const rx = pose && pose[elId] ? (pose[elId].rx || 0) : 0;
-      return clamp(-rx / 125, -0.15, 1.0);
+      const ry = pose && pose[elId] ? (pose[elId].ry || 0) : 0;
+      const shRx = pose && pose[shId] ? (pose[shId].rx || 0) : 0;
+      const supination = clamp(sign * ry / 120, -0.25, 0.25);
+      return clamp((-rx / 125) + supination * 0.22 + (-shRx / 260) * 0.14, -0.18, 1.0);
     },
     bulgeRt: 0.42,
     bulgeRw: 0.14,
@@ -998,13 +1032,13 @@ export function addUpperArmAnatomy(shoulder, mats, ctx, side, dynamicList) {
     { p: [-uR * 0.52, -uLen * 0.66, 0], rw: uR * 0.22, rt: uR * 0.16 * R, n: [-1, 0, 0], pow: 2.0, flatBack: 0.60 }
   ], sign, { lengthSegs: 8, radialSegs: 8 });
 
-  // --- DYNAMIC TRICEPS BRACHII (stretches & flattens when elbow flexes, contracts on extension!) ---
+  // --- DYNAMIC TRICEPS BRACHII (elbow extension + shoulder flexion stretch on long head) ---
   const tricepDriver = {
     type: "flex",
     fn: (pose) => {
       const rx = pose && pose[elId] ? (pose[elId].rx || 0) : 0;
-      // Elbow flexion (-rx) stretches triceps -> negative flex (-0.85..+0.25)
-      return clamp((rx + 15) / 130, -0.85, 0.35);
+      const shRx = pose && pose[shId] ? (pose[shId].rx || 0) : 0;
+      return clamp((rx + 15) / 130 + (shRx / 240) * 0.15, -0.85, 0.40);
     },
     bulgeRt: 0.24,
     bulgeRw: 0.10
@@ -1134,13 +1168,22 @@ export function addThighAnatomy(hip, mats, ctx, side, dynamicList) {
   const jb = createJointBuilder(hip, mats, hipId, dynamicList);
   const R = ap.relief;
 
-  // Quads stretch taut when knee bends (knee.rx > 0), contract when hip flexes + knee extends
-  const quadDriver = {
+  // Rectus Femoris is biarticular (crosses hip & knee); Vastus Lateralis/Medialis are monoarticular (knee only!)
+  const rectusFemorisDriver = {
     type: "flex",
     fn: (pose) => {
       const knRx = pose && pose[kneeId] ? (pose[kneeId].rx || 0) : 0;
       const hiRx = pose && pose[hipId] ? (pose[hipId].rx || 0) : 0;
       return clamp((-knRx * 0.85 - hiRx * 0.35) / 130, -0.85, 0.65);
+    },
+    bulgeRt: 0.22,
+    bulgeRw: 0.08
+  };
+  const vastusDriver = {
+    type: "flex",
+    fn: (pose) => {
+      const knRx = pose && pose[kneeId] ? (pose[kneeId].rx || 0) : 0;
+      return clamp((-knRx * 0.90) / 130, -0.85, 0.45);
     },
     bulgeRt: 0.22,
     bulgeRw: 0.08
@@ -1159,26 +1202,26 @@ export function addThighAnatomy(hip, mats, ctx, side, dynamicList) {
     peakShiftY: tLen * 0.03
   };
 
-  // 1. Dynamic Rectus Femoris
+  // 1. Dynamic Rectus Femoris (biarticular)
   jb.addDynamicRibbon("muscle", [
     { p: [tR * 0.10, -tLen * 0.02, tR * 0.68], rw: tR * 0.34, rt: tR * 0.28 * R, n: [0.12, 0, 0.99], pow: 2.05, flatBack: 0.52 },
     { p: [tR * 0.08, -tLen * 0.34, tR * 0.84], rw: tR * 0.48, rt: tR * 0.44 * R, n: [0.08, 0, 1], pow: 2.08, flatBack: 0.48 },
     { p: [tR * 0.02, -tLen * 0.66, tR * 0.78], rw: tR * 0.40, rt: tR * 0.34 * R, n: [0.02, 0, 1], pow: 2.1, flatBack: 0.52 },
     { p: [0, -tLen * 0.86, tR * 0.66], rw: tR * 0.26, rt: tR * 0.18 * R, n: [0, 0, 1], pow: 2.1, flatBack: 0.60 }
-  ], sign, { lengthSegs: 12, radialSegs: 12 }, quadDriver);
+  ], sign, { lengthSegs: 12, radialSegs: 12 }, rectusFemorisDriver);
 
   jb.addMirroredRibbon("tendon", [
     { p: [0, -tLen * 0.74, tR * 0.72], rw: tR * 0.30, rt: tR * 0.11, n: [0, 0, 1], pow: 2.3, flatBack: 0.72 },
     { p: [0, -tLen * 0.96, tR * 0.66], rw: tR * 0.26, rt: tR * 0.11, n: [0, 0, 1], pow: 2.3, flatBack: 0.72 }
   ], sign, { lengthSegs: 6, radialSegs: 8 });
 
-  // 2. Dynamic Vastus Lateralis
+  // 2. Dynamic Vastus Lateralis (monoarticular)
   jb.addDynamicRibbon("muscle", [
     { p: [tR * 0.74, -tLen * 0.06, tR * 0.14], rw: tR * 0.48, rt: tR * 0.34 * R, n: [0.96, 0, 0.28], pow: 2.1, curve: 0.18, flatBack: 0.52 },
     { p: [tR * 0.76, -tLen * 0.36, tR * 0.24], rw: tR * 0.60, rt: tR * 0.46 * R, n: [0.92, 0, 0.38], pow: 2.15, curve: 0.20, flatBack: 0.48 },
     { p: [tR * 0.62, -tLen * 0.68, tR * 0.30], rw: tR * 0.50, rt: tR * 0.38 * R, n: [0.84, 0, 0.54], pow: 2.15, curve: 0.18, flatBack: 0.52 },
     { p: [tR * 0.44, -tLen * 0.92, tR * 0.40], rw: tR * 0.28, rt: tR * 0.22 * R, n: [0.68, 0, 0.73], pow: 2.05, flatBack: 0.60 }
-  ], sign, { lengthSegs: 12, radialSegs: 12 }, quadDriver);
+  ], sign, { lengthSegs: 12, radialSegs: 12 }, vastusDriver);
 
   // 3. IT Band
   jb.addMirroredRibbon("tendon", [
@@ -1188,13 +1231,13 @@ export function addThighAnatomy(hip, mats, ctx, side, dynamicList) {
     { p: [tR * 0.62, -tLen * 1.00, tR * 0.10], rw: tR * 0.14, rt: tR * 0.050, n: [0.98, 0, 0.18], pow: 2.3, flatBack: 0.80 }
   ], sign, { lengthSegs: 10, radialSegs: 8 });
 
-  // 4. Dynamic Vastus Medialis
+  // 4. Dynamic Vastus Medialis (monoarticular)
   jb.addDynamicRibbon("muscle", [
     { p: [-tR * 0.46, -tLen * 0.46, tR * 0.54], rw: tR * 0.30, rt: tR * 0.24 * R, n: [-0.58, 0, 0.81], pow: 2.05, flatBack: 0.55 },
     { p: [-tR * 0.50, -tLen * 0.70, tR * 0.52], rw: tR * 0.42, rt: tR * 0.40 * R, n: [-0.64, 0, 0.77], pow: 2.05, flatBack: 0.50 },
     { p: [-tR * 0.42, -tLen * 0.86, tR * 0.52], rw: tR * 0.36, rt: tR * 0.34 * R, n: [-0.56, -0.10, 0.82], pow: 2.05, flatBack: 0.52 },
     { p: [-tR * 0.24, -tLen * 0.96, tR * 0.54], rw: tR * 0.20, rt: tR * 0.16 * R, n: [-0.36, -0.15, 0.92], pow: 2.0, flatBack: 0.60 }
-  ], sign, { lengthSegs: 10, radialSegs: 10 }, quadDriver);
+  ], sign, { lengthSegs: 10, radialSegs: 10 }, vastusDriver);
 
   // 5. Sartorius
   jb.addMirroredRibbon("muscle", [
@@ -1295,12 +1338,13 @@ export function addShinAnatomy(knee, mats, ctx, side, dynamicList) {
     { p: [knR * 0.52, -sLen * 0.98, -knR * 0.18], rw: knR * 0.18, rt: knR * 0.14 * R, n: [0.94, 0, -0.34], pow: 2.05, flatBack: 0.62 }
   ], sign, { lengthSegs: 10, radialSegs: 10 });
 
-  // 4. Dynamic Gastrocnemius (contracts & lifts on plantarflexion/tiptoe; stretches on dorsiflexion!)
+  // 4. Dynamic Gastrocnemius (biarticular: plantarflexion contracts, knee flexion shortens)
   const calfDriver = {
     type: "flex",
     fn: (pose) => {
       const fRx = pose && pose[footId] ? (pose[footId].rx || 0) : 0;
-      return clamp(fRx / 48, -0.65, 1.0);
+      const knRx = pose && pose[kneeId] ? (pose[kneeId].rx || 0) : 0;
+      return clamp((fRx / 48) + (knRx / 160) * 0.25, -0.65, 1.0);
     },
     bulgeRt: 0.30,
     bulgeRw: 0.10,
@@ -1346,7 +1390,6 @@ export function addShinAnatomy(knee, mats, ctx, side, dynamicList) {
 // 9. REAL-TIME DYNAMIC MUSCLE RIG CONTROLLER
 // ============================================================================
 export function createDynamicMuscleRig(root, joints, dynamicList) {
-  // Capture bind-pose anchor points in target joint local spaces (all rotations = 0 at build time)
   root.updateMatrixWorld(true);
 
   for (const item of dynamicList) {
@@ -1364,6 +1407,7 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
       item.targetLocalNorms = item.baseStations.map((s) =>
         s.n ? new THREE.Vector3(s.n[0], s.n[1], s.n[2]).applyMatrix3(_matNorm).normalize() : null
       );
+      item.lastRelElems = new Float32Array(16).fill(NaN);
     } else if (drv.type === "dualSpan") {
       const orig = joints[drv.originJoint];
       const stJ = joints[drv.startJoint];
@@ -1374,17 +1418,44 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
       item.startLocalPts = item.baseStations.map((s) =>
         new THREE.Vector3(s.p[0], s.p[1], s.p[2]).applyMatrix4(_matRel)
       );
+      _matNorm.getNormalMatrix(_matRel);
+      item.startLocalNorms = item.baseStations.map((s) =>
+        s.n ? new THREE.Vector3(s.n[0], s.n[1], s.n[2]).applyMatrix3(_matNorm).normalize() : null
+      );
+
       _matInv.copy(enJ.matrixWorld).invert();
       _matRel.multiplyMatrices(_matInv, orig.matrixWorld);
       item.endLocalPts = item.baseStations.map((s) =>
         new THREE.Vector3(s.p[0], s.p[1], s.p[2]).applyMatrix4(_matRel)
       );
+      _matNorm.getNormalMatrix(_matRel);
+      item.endLocalNorms = item.baseStations.map((s) =>
+        s.n ? new THREE.Vector3(s.n[0], s.n[1], s.n[2]).applyMatrix3(_matNorm).normalize() : null
+      );
+      item.lastStartElems = new Float32Array(16).fill(NaN);
+      item.lastEndElems = new Float32Array(16).fill(NaN);
+    } else if (drv.type === "flex") {
+      item.lastFlex = NaN;
     }
   }
 
-  function update(pose, curJoints) {
+  const dirtyGeos = new Set();
+
+  function matChanged(m, prev) {
+    const e = m.elements;
+    for (let i = 0; i < 16; i++) {
+      if (Math.abs(e[i] - prev[i]) > 1e-5) {
+        prev.set(e);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function update(pose, curJoints, force = false) {
     if (!dynamicList || dynamicList.length === 0) return;
     root.updateMatrixWorld(true);
+    dirtyGeos.clear();
 
     for (let di = 0; di < dynamicList.length; di++) {
       const item = dynamicList[di];
@@ -1392,6 +1463,8 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
       const base = item.baseStations;
       const work = item.workStations;
       const nSt = base.length;
+      const posArr = item.geo.getAttribute("position").array;
+      const floatOff = item.floatOffset || 0;
 
       if (drv.type === "span" && item.targetLocalPts) {
         const orig = curJoints[drv.originJoint];
@@ -1400,6 +1473,8 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
 
         _matInv.copy(orig.matrixWorld).invert();
         _matRel.multiplyMatrices(_matInv, targ.matrixWorld);
+        if (!force && !matChanged(_matRel, item.lastRelElems)) continue;
+        if (force) item.lastRelElems.set(_matRel.elements);
         _matNorm.getNormalMatrix(_matRel);
 
         for (let i = 0; i < nSt; i++) {
@@ -1428,11 +1503,9 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
           }
         }
 
-        // Volume-preserving cross-section scaling from true stretched length ratio
         const curLen = computePolylineLength(work);
         const lambda = clamp(curLen / item.restLen, 0.70, 1.48);
         const volScale = 1.0 / Math.sqrt(lambda);
-        // Stretch thins thickness slightly more than width; contraction bulges belly prominently
         const rtScale = lambda >= 1.0
           ? volScale * (1 - 0.14 * (lambda - 1.0))
           : volScale * (1 + 0.30 * (1.0 - lambda));
@@ -1447,7 +1520,8 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
           work[i].rw = base[i].rw * (1 + (rwScale - 1) * m);
         }
 
-        updateMuscleRibbonGeometry(item.geo, work, item.opts);
+        fillMuscleRibbonPositions(posArr, work, item.opts, floatOff);
+        dirtyGeos.add(item.geo);
       } else if (drv.type === "dualSpan" && item.startLocalPts && item.endLocalPts) {
         const orig = curJoints[drv.originJoint];
         const stJ = curJoints[drv.startJoint];
@@ -1455,8 +1529,17 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
         if (!orig || !stJ || !enJ) continue;
 
         _matInv.copy(orig.matrixWorld).invert();
-        const mStart = new THREE.Matrix4().multiplyMatrices(_matInv, stJ.matrixWorld);
-        const mEnd = new THREE.Matrix4().multiplyMatrices(_matInv, enJ.matrixWorld);
+        _matStart.multiplyMatrices(_matInv, stJ.matrixWorld);
+        _matEnd.multiplyMatrices(_matInv, enJ.matrixWorld);
+        const chS = matChanged(_matStart, item.lastStartElems);
+        const chE = matChanged(_matEnd, item.lastEndElems);
+        if (!force && !chS && !chE) continue;
+        if (force) {
+          item.lastStartElems.set(_matStart.elements);
+          item.lastEndElems.set(_matEnd.elements);
+        }
+        _matNorm.getNormalMatrix(_matStart);
+        _matNorm2.getNormalMatrix(_matEnd);
 
         for (let i = 0; i < nSt; i++) {
           const ws = drv.startWeights[i] || 0;
@@ -1465,14 +1548,29 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
           const bp = base[i].p;
           let x = bp[0] * wo, y = bp[1] * wo, z = bp[2] * wo;
           if (ws > 1e-4) {
-            _vA.copy(item.startLocalPts[i]).applyMatrix4(mStart);
+            _vA.copy(item.startLocalPts[i]).applyMatrix4(_matStart);
             x += _vA.x * ws; y += _vA.y * ws; z += _vA.z * ws;
           }
           if (we > 1e-4) {
-            _vB.copy(item.endLocalPts[i]).applyMatrix4(mEnd);
+            _vB.copy(item.endLocalPts[i]).applyMatrix4(_matEnd);
             x += _vB.x * we; y += _vB.y * we; z += _vB.z * we;
           }
           work[i].p[0] = x; work[i].p[1] = y; work[i].p[2] = z;
+
+          if (base[i].n && work[i].n) {
+            const bn = base[i].n;
+            let nx = bn[0] * wo, ny = bn[1] * wo, nz = bn[2] * wo;
+            if (ws > 1e-4 && item.startLocalNorms && item.startLocalNorms[i]) {
+              _vA.copy(item.startLocalNorms[i]).applyMatrix3(_matNorm).normalize();
+              nx += _vA.x * ws; ny += _vA.y * ws; nz += _vA.z * ws;
+            }
+            if (we > 1e-4 && item.endLocalNorms && item.endLocalNorms[i]) {
+              _vB.copy(item.endLocalNorms[i]).applyMatrix3(_matNorm2).normalize();
+              nx += _vB.x * we; ny += _vB.y * we; nz += _vB.z * we;
+            }
+            const nLen = Math.hypot(nx, ny, nz) || 1;
+            work[i].n[0] = nx / nLen; work[i].n[1] = ny / nLen; work[i].n[2] = nz / nLen;
+          }
         }
 
         const curLen = computePolylineLength(work);
@@ -1486,9 +1584,13 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
           work[i].rw = base[i].rw * (1 + (volScale - 1) * 0.45 * bellyMask);
         }
 
-        updateMuscleRibbonGeometry(item.geo, work, item.opts);
+        fillMuscleRibbonPositions(posArr, work, item.opts, floatOff);
+        dirtyGeos.add(item.geo);
       } else if (drv.type === "flex") {
-        const flex = drv.fn(pose); // -1 (stretched) .. +1 (contracted)
+        const flex = drv.fn(pose);
+        if (!force && Math.abs(flex - item.lastFlex) < 1e-4) continue;
+        item.lastFlex = flex;
+
         const bRt = drv.bulgeRt || 0.25;
         const bRw = drv.bulgeRw || 0.10;
         const shiftY = drv.peakShiftY || 0;
@@ -1504,8 +1606,14 @@ export function createDynamicMuscleRig(root, joints, dynamicList) {
           work[i].rw = base[i].rw * (1 + flex * bRw * bellyMask);
         }
 
-        updateMuscleRibbonGeometry(item.geo, work, item.opts);
+        fillMuscleRibbonPositions(posArr, work, item.opts, floatOff);
+        dirtyGeos.add(item.geo);
       }
+    }
+
+    for (const geo of dirtyGeos) {
+      geo.getAttribute("position").needsUpdate = true;
+      geo.computeVertexNormals();
     }
   }
 

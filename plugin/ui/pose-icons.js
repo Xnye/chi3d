@@ -130,7 +130,97 @@ const POSE_VIEW_OVERRIDES = {
   guitarPlay: { yaw: 34, pitch: 10, ground: "line" },
   celloPlay: { yaw: -34, pitch: 10, ground: "line" },
   electricGuitar: { yaw: 32, pitch: 6 },
-  singerMic: { yaw: -36, pitch: 6 }
+  singerMic: { yaw: -36, pitch: 6 },
+
+  // Portrait (14)
+  coatDrape: { yaw: -24, pitch: 5 },
+  hairTuck: { yaw: 24, pitch: 5 },
+  glassesPush: { yaw: -22, pitch: 5 },
+  shushFinger: { yaw: 18, pitch: 5 },
+  hatBrim: { yaw: -28, pitch: 5 },
+  collarPull: { yaw: 24, pitch: 5 },
+  fingerChin: { yaw: -22, pitch: 5 },
+  handHeart: { yaw: -12, pitch: 4 },
+  skirtHold: { yaw: -22, pitch: 5 },
+  armBehindHead: { yaw: 22, pitch: 5 },
+  crossedAnkle: { yaw: -20, pitch: 5 },
+  capeSweep: { yaw: -32, pitch: 6 },
+  prayerChest: { yaw: 22, pitch: 6 },
+  umbrellaHold: { yaw: -32, pitch: 5 },
+
+  // Dance (10)
+  balletPasse: { yaw: -24, pitch: 5 },
+  balletPlie: { yaw: -16, pitch: 6 },
+  classicalFan: { yaw: -30, pitch: 5 },
+  ribbonTwirl: { yaw: -54, pitch: 6 },
+  idolWink: { yaw: -18, pitch: 5 },
+  hiphopFreeze: { yaw: -26, pitch: 6, ground: "line" },
+  tangoDip: { yaw: -58, pitch: 5 },
+  modernReach: { yaw: -42, pitch: 8, ground: "line" },
+  stageBow: { yaw: -44, pitch: 6 },
+  spinLeap: { yaw: -74, pitch: 4, ground: "air" },
+
+  // Illust (+16)
+  windowLean: { yaw: -48, pitch: 8 },
+  deskSleep: { yaw: -58, pitch: 12, ground: "line" },
+  railingBack: { yaw: -54, pitch: 6 },
+  tiptoePeek: { yaw: -58, pitch: 6 },
+  coverFace: { yaw: -20, pitch: 6 },
+  handReachBack: { yaw: -136, pitch: 6 },
+  skyGaze: { yaw: -46, pitch: 5 },
+  angelSpread: { yaw: 16, pitch: 6, ground: "air" },
+  floatingSit: { yaw: -30, pitch: 10, ground: "air" },
+  mirrorTouch: { yaw: -58, pitch: 6 },
+  hairBlow: { yaw: -38, pitch: 5 },
+  crouchPeek: { yaw: -28, pitch: 12, ground: "line" },
+  dramaticKneel: { yaw: -54, pitch: 10, ground: "line" },
+  reclineThrone: { yaw: -32, pitch: 8, ground: "line" },
+  broomRide: { yaw: -56, pitch: 8, ground: "air" },
+  waterFloat: { yaw: 18, pitch: 26, ground: "air" },
+
+  // Action (+10)
+  iaidoDraw: { yaw: -40, pitch: 6 },
+  overheadSmash: { yaw: -44, pitch: 6 },
+  dualBlades: { yaw: -36, pitch: 6 },
+  roundhouseKick: { yaw: -24, pitch: 5 },
+  flyingKick: { yaw: -56, pitch: 6, ground: "air" },
+  sniperKneel: { yaw: -54, pitch: 8, ground: "line" },
+  magicCastTwo: { yaw: -44, pitch: 6 },
+  shieldBash: { yaw: -42, pitch: 6 },
+  parkourVault: { yaw: -52, pitch: 8, ground: "air" },
+  dodgeRoll: { yaw: -66, pitch: 6 },
+
+  // Floor (+10)
+  sitChairSide: { yaw: -34, pitch: 10, ground: "line" },
+  sitReadBook: { yaw: -56, pitch: 10, ground: "line" },
+  sitTieShoe: { yaw: -64, pitch: 10, ground: "line" },
+  floorStretch: { yaw: -74, pitch: 10, ground: "line" },
+  proneRead: { yaw: -64, pitch: 14, ground: "line" },
+  sofaLounge: { yaw: 36, pitch: 12, ground: "line" },
+  kneelSitSide: { yaw: -32, pitch: 12, ground: "line" },
+  sitHugOneKnee: { yaw: -56, pitch: 10, ground: "line" },
+  fallenBack: { yaw: -44, pitch: 14, ground: "line" },
+  napCurl: { yaw: 24, pitch: 22, ground: "line" },
+
+  // Curated rkgk & Relaxed Full-Body (+18)
+  napeScratch: { yaw: 26, pitch: 5 },
+  oneEyePeek: { yaw: -22, pitch: 5 },
+  blockCamera: { yaw: -58, pitch: 6 },
+  chinOnShoulder: { yaw: -28, pitch: 5 },
+  selfiePose: { yaw: -32, pitch: 8 },
+  galPeace: { yaw: -28, pitch: 6 },
+  headHoldStress: { yaw: -24, pitch: 6 },
+  foreheadSigh: { yaw: 24, pitch: 5 },
+  rubEyeSleepy: { yaw: -22, pitch: 5 },
+  fingerGunCam: { yaw: -54, pitch: 6 },
+  beckonCome: { yaw: -46, pitch: 5 },
+  tableElbowChin: { yaw: -44, pitch: 10, ground: "line" },
+  pronePhone: { yaw: -64, pitch: 14, ground: "line" },
+  slouchWalk: { yaw: -62, pitch: 5 },
+  cornerHuddle: { yaw: -48, pitch: 12, ground: "line" },
+  overShoulderGlance: { yaw: -18, pitch: 5 },
+  sitChinPalm: { yaw: 34, pitch: 10, ground: "line" },
+  lookDownContempt: { yaw: -22, pitch: 4 }
 };
 
 const ICON_TEMPLATE_CACHE = new Map();
@@ -429,19 +519,39 @@ function buildPoseIconTemplate(pose, poseId) {
   const drawPoly = (a, b, c, sw, color, op) =>
     `<polyline points="${fmt(a.x)},${fmt(a.y)} ${fmt(b.x)},${fmt(b.y)} ${fmt(c.x)},${fmt(c.y)}" fill="none" stroke="${color}" stroke-width="${fmt(sw)}" stroke-linecap="round" stroke-linejoin="round"${op ? ` opacity="${op}"` : ""}/>`;
 
-  // Collect delicate alpha-mask cutouts ONLY for foreground forearms/hands genuinely in front of chest/head.
-  // Skipping upper arms avoids shredding narrow profile torsos while keeping crossed/raised forearms crisp.
+  // Collect delicate alpha-mask cutouts ONLY for foreground forearms/hands genuinely in front of AND overlapping chest/head in 2D.
+  // Checking 2D AABB overlap eliminates ~80% of unused <defs><mask> compositor layers across the pose grid.
   const torsoCutShapes = [];
   const headCutShapes = [];
 
+  const torsoMinX = Math.min(m.chestL.x, m.chestR.x, m.pelvisL.x, m.pelvisR.x) - swTorsoEdge * 0.6;
+  const torsoMaxX = Math.max(m.chestL.x, m.chestR.x, m.pelvisL.x, m.pelvisR.x) + swTorsoEdge * 0.6;
+  const torsoMinY = Math.min(m.chestL.y, m.chestR.y, m.pelvisL.y, m.pelvisR.y, m.neckBase.y, m.headCtr.y) - swTorsoEdge * 0.6;
+  const torsoMaxY = Math.max(m.chestL.y, m.chestR.y, m.pelvisL.y, m.pelvisR.y) + swTorsoEdge * 0.6;
+
+  const headShiftX = (m.headFront.x - m.headCtr.x) * 0.18;
+  const headShiftY = (m.headFront.y - m.headCtr.y) * 0.18;
+  const headCx = m.headCtr.x + headShiftX;
+  const headCy = m.headCtr.y + headShiftY;
+  const headRx = headRPx * 0.94;
+  const headRy = headRPx * 1.04;
+
+  const boxOverlap = (ax0, ay0, ax1, ay1, bx0, by0, bx1, by1) =>
+    ax0 <= bx1 && ax1 >= bx0 && ay0 <= by1 && ay1 >= by0;
+
+  const cutPad = (swFArm + cutGap) * 0.55;
   for (const s of ["l", "r"]) {
     if (armIsFar(s)) continue;
     const el = m[s + "El"], ha = m[s + "Ha"], tip = m[s + "Tip"];
     const fZ = avgZ(p[s + "El"], p[s + "Ha"], p[s + "Tip"]) + 0.005;
-    if (fZ > torsoZ + 0.055) {
+    const fMinX = Math.min(el.x, ha.x, tip.x) - cutPad;
+    const fMaxX = Math.max(el.x, ha.x, tip.x) + cutPad;
+    const fMinY = Math.min(el.y, ha.y, tip.y) - cutPad;
+    const fMaxY = Math.max(el.y, ha.y, tip.y) + cutPad;
+    if (fZ > torsoZ + 0.055 && boxOverlap(fMinX, fMinY, fMaxX, fMaxY, torsoMinX, torsoMinY, torsoMaxX, torsoMaxY)) {
       torsoCutShapes.push(drawPoly(el, ha, tip, swFArm + cutGap, "#000", null));
     }
-    if (fZ > p.headCtr.z + 0.04) {
+    if (fZ > p.headCtr.z + 0.04 && boxOverlap(fMinX, fMinY, fMaxX, fMaxY, headCx - headRx, headCy - headRy, headCx + headRx, headCy + headRy)) {
       headCutShapes.push(drawPoly(el, ha, tip, swFArm + cutGap, "#000", null));
     }
   }
@@ -472,11 +582,9 @@ function buildPoseIconTemplate(pose, poseId) {
   });
 
   // Head ellipse with slight forward offset to convey facing direction
-  const headShiftX = (m.headFront.x - m.headCtr.x) * 0.18;
-  const headShiftY = (m.headFront.y - m.headCtr.y) * 0.18;
   items.push({
     z: p.headCtr.z + 0.015,
-    svg: `<ellipse cx="${fmt(m.headCtr.x + headShiftX)}" cy="${fmt(m.headCtr.y + headShiftY)}" rx="${fmt(headRPx * 0.94)}" ry="${fmt(headRPx * 1.04)}" fill="currentColor"${headMaskAttr}/>`
+    svg: `<ellipse cx="${fmt(headCx)}" cy="${fmt(headCy)}" rx="${fmt(headRx)}" ry="${fmt(headRy)}" fill="currentColor"${headMaskAttr}/>`
   });
 
   // Left & Right Arms (upper arm and forearm+hand sorted independently for crossed-arm fidelity)

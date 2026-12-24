@@ -2,6 +2,10 @@
 // Stores persisted model binaries as chunked blobs in ReveriePaint plugin-private workspace,
 // paired with a compact metadata index in store.* so panel reopen never blocks on large reads.
 
+import { bytesToBase64, base64ToUint8Array, utf8ByteLength } from "./utils.js";
+
+export { bytesToBase64 as uint8ArrayToBase64, base64ToUint8Array };
+
 export const LIB_INDEX_KEY = "chi3d_ext_lib_v1";
 export const LIB_MAX_ITEMS = 8;
 export const LIB_MAX_FILE_BYTES = 20 * 1024 * 1024;   // 20 MiB per persisted model
@@ -9,6 +13,15 @@ export const LIB_MAX_TOTAL_BYTES = 80 * 1024 * 1024;  // 80 MiB total library ca
 const WORKSPACE_KEY_PREFIX = "chi3d/models/";
 const WORKSPACE_CHUNK_BYTES = 1024 * 1024;            // 1 MiB per workspace blob chunk
 const WORKSPACE_READ_BYTES = 1024 * 1024;
+const STORE_VALUE_SAFE_UTF8_BYTES = 7800;             // Host store.set cap is 8192 UTF-8 bytes
+
+function logWarn(msg, err) {
+  try {
+    if (typeof window !== "undefined" && window.reverie && typeof window.reverie.log === "function") {
+      window.reverie.log("warn", `[chi3d:library] ${msg}${err ? ": " + String(err) : ""}`);
+    }
+  } catch (_) {}
+}
 
 export function formatBytes(bytes) {
   const n = Math.max(0, Number(bytes) || 0);
@@ -19,7 +32,7 @@ export function formatBytes(bytes) {
 }
 
 export function isWorkspaceAvailable() {
-  return Boolean(window.reverie && typeof window.reverie.invokeAsync === "function");
+  return Boolean(typeof window !== "undefined" && window.reverie && typeof window.reverie.invokeAsync === "function");
 }
 
 function makeChunkKey(id, index) {
@@ -30,25 +43,6 @@ function generateLibId() {
   const ts = Date.now().toString(36);
   const rand = Math.floor(Math.random() * 0xffff).toString(36).padStart(3, "0");
   return `m_${ts}_${rand}`;
-}
-
-export function uint8ArrayToBase64(bytes) {
-  const CHUNK = 0x4000; // 16 KiB per apply call to avoid stack limits
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    const sub = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
-    bin += String.fromCharCode.apply(null, sub);
-  }
-  return btoa(bin);
-}
-
-export function base64ToUint8Array(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
 }
 
 function normalizeLibItem(raw) {
@@ -88,7 +82,8 @@ export async function loadLibraryIndex(hostInvoke) {
     const parsed = JSON.parse(res.value.value);
     if (!Array.isArray(parsed)) return [];
     return parsed.map(normalizeLibItem).filter(Boolean).slice(0, LIB_MAX_ITEMS);
-  } catch (_) {
+  } catch (err) {
+    logWarn("failed to parse library index", err);
     return [];
   }
 }
@@ -96,7 +91,7 @@ export async function loadLibraryIndex(hostInvoke) {
 export async function saveLibraryIndex(hostInvoke, items) {
   const clean = (Array.isArray(items) ? items : []).map(normalizeLibItem).filter(Boolean).slice(0, LIB_MAX_ITEMS);
   const text = JSON.stringify(clean);
-  if (text.length > 7800) {
+  if (utf8ByteLength(text) > STORE_VALUE_SAFE_UTF8_BYTES) {
     return { ok: false, error: "模型库索引超出容量上限" };
   }
   const res = await hostInvoke("store.set", { key: LIB_INDEX_KEY, value: text });
@@ -110,7 +105,9 @@ async function deleteChunksBestEffort(hostInvoke, keys) {
   for (const key of keys) {
     try {
       await hostInvoke("workspace.delete", { key });
-    } catch (_) {}
+    } catch (err) {
+      logWarn(`delete chunk ${key} failed`, err);
+    }
   }
 }
 
@@ -160,7 +157,7 @@ export async function saveModelToLibrary(
     const start = i * WORKSPACE_CHUNK_BYTES;
     const slice = bytes.subarray(start, Math.min(start + WORKSPACE_CHUNK_BYTES, byteLength));
     const key = makeChunkKey(id, i);
-    const b64 = uint8ArrayToBase64(slice);
+    const b64 = bytesToBase64(slice);
     const putRes = await hostInvoke("workspace.put", { key, data: b64 });
     if (!putRes || !putRes.ok) {
       await deleteChunksBestEffort(hostInvoke, writtenKeys);
@@ -193,7 +190,6 @@ export async function saveModelToLibrary(
     return { ok: false, error: idxRes.error };
   }
 
-  // Clean up replaced duplicate's old chunks after new index commits
   if (replacedItem) {
     const oldKeys = [];
     for (let i = 0; i < replacedItem.chunks; i++) {
@@ -290,7 +286,9 @@ export async function clearModelLibrary(hostInvoke, existingItems) {
       for (const k of list) {
         if (k.startsWith(WORKSPACE_KEY_PREFIX)) keys.add(k);
       }
-    } catch (_) {}
+    } catch (err) {
+      logWarn("workspace.list failed during clear", err);
+    }
     await deleteChunksBestEffort(hostInvoke, Array.from(keys));
   }
   const idxRes = await saveLibraryIndex(hostInvoke, []);
@@ -325,5 +323,7 @@ export async function reconcileLibraryOrphans(hostInvoke, existingItems) {
     if (orphans.length > 0) {
       await deleteChunksBestEffort(hostInvoke, orphans);
     }
-  } catch (_) {}
+  } catch (err) {
+    logWarn("reconcileLibraryOrphans failed", err);
+  }
 }

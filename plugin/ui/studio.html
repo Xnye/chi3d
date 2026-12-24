@@ -13,36 +13,48 @@
     <main class="viewport-stage" id="viewportWrap">
       <canvas id="viewportCanvas"></canvas>
 
-      <!-- Top-Left: Render Shading Icon Switcher (Solid / Toon / Wireframe / Material) -->
+      <!-- Export Safe-Frame Viewfinder (visible only while Stamp/Export tab is active) -->
+      <div class="export-frame-overlay" id="exportFrameOverlay" aria-hidden="true">
+        <div class="export-frame-box" id="exportFrameBox">
+          <span class="ef-corner ef-tl"></span>
+          <span class="ef-corner ef-tr"></span>
+          <span class="ef-corner ef-bl"></span>
+          <span class="ef-corner ef-br"></span>
+          <span class="export-frame-badge" id="exportFrameBadge">1536×1024 · 视口</span>
+        </div>
+      </div>
+
+      <!-- Top-Left: Render Shading Icon Switcher (Solid / Cel / Wireframe / Material) -->
       <div class="hud-tl" data-help-group="tl">
         <div class="seg seg--hud seg--icons" id="styleSeg" data-glider="accent" role="group" aria-label="渲染模式">
-          <button class="seg-btn active" data-style="clay" data-help="石膏素模" aria-label="石膏素模">
+          <button class="seg-btn active" data-style="clay" data-help="石膏素模" title="石膏素模" aria-label="石膏素模">
             <svg class="ic" viewBox="0 0 16 16" fill="none">
               <circle cx="8" cy="8" r="5.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.4"/>
               <path d="M5.6 5.6a3.4 3.4 0 0 1 3.6-.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
           </button>
-          <button class="seg-btn" data-style="toon" data-help="动漫二分" aria-label="动漫二分">
-            <svg class="ic" viewBox="0 0 16 16" fill="none">
-              <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
-              <path d="M8 2.5a5.5 5.5 0 0 1 0 11V2.5z" fill="currentColor"/>
-            </svg>
-          </button>
-          <button class="seg-btn" data-style="cel" data-help="三渲二" aria-label="三渲二">
+          <button class="seg-btn" data-style="cel" data-help="三渲二" title="三渲二" aria-label="三渲二">
             <svg class="ic" viewBox="0 0 16 16" fill="none">
               <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.7"/>
               <path d="M9.6 2.8A5.5 5.5 0 0 1 4.2 12c2.8-.6 4.9-3.1 5.4-9.2z" fill="currentColor" fill-opacity="0.72"/>
               <path d="M5.2 5.4a3.4 3.4 0 0 1 2.5-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
           </button>
-          <button class="seg-btn" data-style="wireframe" data-help="透视线框" aria-label="透视线框">
+          <button class="seg-btn" data-style="matcap" data-help="雕塑材质" title="雕塑材质 (MatCap)" aria-label="雕塑材质">
+            <svg class="ic" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="5.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.4"/>
+              <circle cx="6.2" cy="5.8" r="1.5" fill="currentColor"/>
+              <path d="M5 11.4a4.2 4.2 0 0 0 6.2-.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+            </svg>
+          </button>
+          <button class="seg-btn" data-style="wireframe" data-help="透视线框" title="透视线框" aria-label="透视线框">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
               <circle cx="8" cy="8" r="5.5"/>
               <ellipse cx="8" cy="8" rx="2.7" ry="5.5"/>
               <path d="M2.6 8h10.8"/>
             </svg>
           </button>
-          <button class="seg-btn" data-style="original" id="btnOriginalMat" style="display:none;" data-help="外部原材质" aria-label="外部原材质">
+          <button class="seg-btn" data-style="original" id="btnOriginalMat" style="display:none;" data-help="外部原材质" title="外部原材质" aria-label="外部原材质">
             <svg class="ic" viewBox="0 0 16 16" fill="none">
               <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
               <path d="M8 2.5A5.5 5.5 0 0 1 13.5 8H8V2.5zM8 13.5A5.5 5.5 0 0 1 2.5 8H8v5.5z" fill="currentColor"/>
@@ -54,7 +66,7 @@
       <!-- Top-Right Unified Viewport Capsule (Display Aids Popover / Lock / Ref Mode / Help) -->
       <div class="hud-tr-stack" data-help-group="tr">
         <div class="hud-group" id="hudUtilGroup" role="group" aria-label="视口控制">
-          <button class="hud-item" id="btnOverlaysMenu" data-help="显示辅助" aria-label="显示辅助设置" aria-expanded="false" aria-haspopup="true">
+          <button class="hud-item" id="btnOverlaysMenu" data-help="显示辅助" title="显示辅助" aria-label="显示辅助设置" aria-expanded="false" aria-haspopup="true">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 2.4L13.5 5.5 8 8.6 2.5 5.5 8 2.4z"/>
               <path d="M2.5 8.6L8 11.7l5.5-3.1"/>
@@ -62,7 +74,7 @@
             </svg>
             <span class="hud-ind-dot" id="hudOverlaysDot" aria-hidden="true"></span>
           </button>
-          <button class="hud-item" id="btnLockView" data-help="锁定视角" aria-label="锁定视角" aria-pressed="false">
+          <button class="hud-item" id="btnLockView" data-help="锁定视角" title="锁定视角" aria-label="锁定视角" aria-pressed="false">
             <svg class="ic ic-unlocked" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3.5" y="7.5" width="9" height="6" rx="1.5"/>
               <path d="M5.5 7.5V5.2a2.5 2.5 0 0 1 4.8-1"/>
@@ -72,7 +84,7 @@
               <path d="M5.5 7.5V5.2a2.5 2.5 0 0 1 5 0v2.3"/>
             </svg>
           </button>
-          <button class="hud-item" id="btnToggleRefMode" data-help="参考小窗" aria-label="切换纯参考小窗">
+          <button class="hud-item" id="btnToggleRefMode" data-help="参考小窗" title="参考小窗" aria-label="切换纯参考小窗">
             <svg class="ic ic-to-ref" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2.5" y="3" width="11" height="10" rx="1.6"/>
               <rect x="7.5" y="7" width="4.5" height="4" rx="0.8" fill="currentColor" stroke="none" opacity="0.85"/>
@@ -82,7 +94,7 @@
               <path d="M3.5 3.5L7 7M12.5 12.5L9 9"/>
             </svg>
           </button>
-          <button class="hud-item" id="btnHudHelp" data-help="按钮说明" aria-label="显示视口按钮用途" aria-pressed="false">
+          <button class="hud-item" id="btnHudHelp" data-help="按钮说明" title="按钮说明" aria-label="显示视口按钮用途" aria-pressed="false">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M6.1 6.1a2 2 0 1 1 3.1 1.66c-.62.38-1.2.82-1.2 1.54v.35"/>
               <circle cx="8" cy="12.1" r="0.75" fill="currentColor" stroke="none"/>
@@ -126,6 +138,26 @@
             </span>
             <span class="switch" id="ovSwContact"></span>
           </button>
+          <button class="hud-pop-row" id="ovRowGroundShadow" type="button">
+            <span class="hud-pop-label">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6.8" cy="6.2" r="2.6"/>
+                <ellipse cx="9.6" cy="11.8" rx="4.2" ry="1.5" fill="currentColor" fill-opacity="0.35"/>
+              </svg>
+              <span>地面投影</span>
+            </span>
+            <span class="switch on" id="ovSwGroundShadow"></span>
+          </button>
+          <button class="hud-pop-row" id="ovRowMirrorSync" type="button">
+            <span class="hud-pop-label">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 2.5v11" stroke-dasharray="1.8 1.6"/>
+                <path d="M5.8 5.2L2.8 8l3 2.8M10.2 5.2l3 2.8-3 2.8"/>
+              </svg>
+              <span>跟随画布镜像</span>
+            </span>
+            <span class="switch on" id="ovSwMirrorSync"></span>
+          </button>
           <button class="hud-pop-row" id="ovRowClothCrease" type="button" style="display:none;">
             <span class="hud-pop-label">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
@@ -136,16 +168,6 @@
               <span>褶皱沟线</span>
             </span>
             <span class="switch on" id="ovSwClothCrease"></span>
-          </button>
-          <button class="hud-pop-row" id="ovRowToonOutline" type="button" style="display:none;">
-            <span class="hud-pop-label">
-              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4.2 3.2h7.6l1.4 9.6H2.8L4.2 3.2z"/>
-                <path d="M6.2 3.4l-.4 9.2M9.8 3.4l.4 9.2" opacity="0.5"/>
-              </svg>
-              <span>二分描边</span>
-            </span>
-            <span class="switch on" id="ovSwToonOutline"></span>
           </button>
         </div>
       </div>
@@ -173,7 +195,7 @@
           <div class="hud-help-head">
             <div class="hud-help-title-row">
               <span class="hud-help-title">视口按钮导览</span>
-              <span class="hud-help-ver" id="hudHelpVersion">chi3d v0.2.0</span>
+              <span class="hud-help-ver" id="hudHelpVersion">chi3d v1.0.0</span>
             </div>
             <button class="joint-bar-btn" id="btnCloseHudHelp" aria-label="关闭导览">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
@@ -189,41 +211,41 @@
       <!-- Bottom Viewport HUD: Joined View-Cube Strip + Contextual Action Capsule + View Capsule -->
       <div class="hud-bottom">
         <div class="seg seg--hud seg--icons" id="cameraAngles" data-glider="accent" data-help-group="bl" role="group" aria-label="快捷视角">
-          <button class="seg-btn" data-view="front" data-help="正面视角" aria-label="正面视角">
+          <button class="seg-btn" data-view="front" data-help="正面视角" title="正面视角" aria-label="正面视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" opacity="0.55"/>
               <path d="M13.2 5.2L8 8.2" opacity="0.55"/>
               <path d="M2.8 5.2L8 8.2V14L2.8 11V5.2z" fill="currentColor" stroke="currentColor"/>
             </svg>
           </button>
-          <button class="seg-btn active" data-view="threeQuarter" data-help="3/4 透视" aria-label="3/4 透视视角">
+          <button class="seg-btn active" data-view="threeQuarter" data-help="3/4 透视" title="3/4 透视视角" aria-label="3/4 透视视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" fill="currentColor" fill-opacity="0.16"/>
               <path d="M2.8 5.2L8 8.2l5.2-3M8 8.2V14"/>
             </svg>
           </button>
-          <button class="seg-btn" data-view="side" data-help="侧面视角" aria-label="侧面视角">
+          <button class="seg-btn" data-view="side" data-help="侧面视角" title="侧面视角" aria-label="侧面视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" opacity="0.55"/>
               <path d="M2.8 5.2L8 8.2" opacity="0.55"/>
               <path d="M8 8.2L13.2 5.2V11L8 14V8.2z" fill="currentColor" stroke="currentColor"/>
             </svg>
           </button>
-          <button class="seg-btn" data-view="back" data-help="背面视角" aria-label="背面视角">
+          <button class="seg-btn" data-view="back" data-help="背面视角" title="背面视角" aria-label="背面视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
               <path d="M8 2.2L13.2 5.2V11L8 8V2.2z" fill="currentColor" fill-opacity="0.65" stroke="none"/>
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" opacity="0.6"/>
               <path d="M2.8 5.2L8 8.2l5.2-3M8 8.2V14" stroke-dasharray="1.8 1.6" opacity="0.7"/>
             </svg>
           </button>
-          <button class="seg-btn" data-view="top" data-help="顶视俯角" aria-label="顶视视角">
+          <button class="seg-btn" data-view="top" data-help="顶视俯角" title="顶视俯角" aria-label="顶视视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" opacity="0.55"/>
               <path d="M8 8.2V14" opacity="0.55"/>
               <path d="M8 2.2L13.2 5.2L8 8.2L2.8 5.2L8 2.2z" fill="currentColor" stroke="currentColor"/>
             </svg>
           </button>
-          <button class="seg-btn" data-view="low" data-help="仰视视角" aria-label="仰视视角">
+          <button class="seg-btn" data-view="low" data-help="仰视视角" title="仰视视角" aria-label="仰视视角">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
               <path d="M8 8L13.2 11L8 14L2.8 11L8 8z" fill="currentColor" fill-opacity="0.88" stroke="currentColor"/>
               <path d="M8 2.2L13.2 5.2v5.8L8 14 2.8 11V5.2L8 2.2z" opacity="0.55"/>
@@ -233,7 +255,7 @@
         </div>
         <div class="hud-br-actions" data-help-group="br">
           <div class="hud-group" id="hudContextGroup" role="group" aria-label="快捷摆姿">
-            <button class="hud-item" id="btnToggleIk" data-help="IK 拉拽" aria-label="开关手脚 IK 直接拉拽" aria-pressed="false">
+            <button class="hud-item" id="btnToggleIk" data-help="IK 拉拽" title="IK 拉拽" aria-label="开关手脚 IK 直接拉拽" aria-pressed="false">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="4" cy="4.2" r="1.6"/>
                 <circle cx="8.6" cy="8.2" r="1.5"/>
@@ -241,13 +263,13 @@
                 <path d="M5.2 5.3l2.3 2M9.8 9.4l1.5 1.6"/>
               </svg>
             </button>
-            <button class="hud-item" id="btnLookAtCam" data-help="一键看镜头" aria-label="一键让人偶看向当前镜头">
+            <button class="hud-item" id="btnLookAtCam" data-help="一键看镜头" title="一键看镜头" aria-label="一键让人偶看向当前镜头">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M2 8s2.3-3.6 6-3.6S14 8 14 8s-2.3 3.6-6 3.6S2 8 2 8z"/>
                 <circle cx="8" cy="8" r="1.7" fill="currentColor" stroke="none"/>
               </svg>
             </button>
-            <button class="hud-item" id="btnToggleClothFreeze" style="display:none;" data-help="冻结布料" aria-label="冻结或继续布料模拟" aria-pressed="false">
+            <button class="hud-item" id="btnToggleClothFreeze" style="display:none;" data-help="冻结布料" title="冻结布料" aria-label="冻结或继续布料模拟" aria-pressed="false">
               <svg class="ic ic-pause" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
                 <path d="M5.8 4v8M10.2 4v8"/>
               </svg>
@@ -257,13 +279,19 @@
             </button>
           </div>
           <div class="hud-group" id="hudViewGroup" role="group" aria-label="视角与抽屉">
-            <button class="hud-item" id="btnResetCam" data-help="复位视角" aria-label="复位视角">
+            <button class="hud-item" id="btnCamUndo" data-help="撤回视角" title="撤回上一步镜头视角" aria-label="撤回视角" disabled>
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 6.8H10a2.8 2.8 0 1 1 0 5.6H7.5"/>
+                <path d="M6.4 4.6L4.2 6.8 6.4 9"/>
+              </svg>
+            </button>
+            <button class="hud-item" id="btnResetCam" data-help="复位视角" title="复位视角" aria-label="复位视角">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="8" cy="8" r="2.2"/>
                 <path d="M8 2.2v1.8M8 12v1.8M2.2 8H4M12 8h1.8"/>
               </svg>
             </button>
-            <button class="hud-item hud-collapse-btn" id="btnToggleDrawer" data-help="收起面板" aria-label="收起或展开工具栏">
+            <button class="hud-item hud-collapse-btn" id="btnToggleDrawer" data-help="收起面板" title="收起面板" aria-label="收起或展开工具栏">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4.2 6.2L8 10l3.8-3.8"/>
               </svg>
@@ -281,14 +309,6 @@
         <input type="file" id="hiddenModelFileInput" accept=".glb,.vrm,.obj,.pmx,.json,.zip,.ysm" style="display:none;">
 
         <div class="mannequin-cfg" id="mannequinConfigSection">
-          <div class="ratio-block" id="proportionRow">
-            <div class="param-meta">
-              <span class="ui-label">头身比</span>
-              <span class="ratio-readout" id="proportionReadout">6.5 头 · 日系标准</span>
-            </div>
-            <input type="range" id="slHeadRatio" min="2.8" max="8.0" step="0.1" value="6.5">
-            <div class="ratio-preset-grid" id="proportionGrid" data-glider="accent"></div>
-          </div>
           <div class="inline-cfg-row">
             <span class="ui-label">体型</span>
             <div class="seg seg--fill" id="bodyTypeGrid" data-glider="accent"></div>
@@ -298,6 +318,13 @@
             <div class="seg seg--fill" id="surfaceStyleGrid" data-glider="accent"></div>
           </div>
           <div class="mannequin-fine-grid" id="mannequinFineRow">
+            <div class="param-row" id="proportionRow">
+              <div class="param-meta">
+                <span>头身比</span>
+                <span class="num" id="proportionReadout">6.5 头</span>
+              </div>
+              <input type="range" id="slHeadRatio" min="2.8" max="8.0" step="0.1" value="6.5">
+            </div>
             <div class="param-row" id="headScaleRow">
               <div class="param-meta">
                 <span>头部大小</span>
@@ -310,7 +337,7 @@
             </div>
             <div class="param-row" id="bodyReliefRow">
               <div class="param-meta">
-                <span id="lblBodyRelief">骨骼起伏</span>
+                <span id="lblBodyRelief" title="调节仿真人体的肌肉体态与轮廓起伏强度">体态起伏</span>
                 <span class="num resettable" id="valBodyRelief" title="点击恢复默认 65%">65%</span>
               </div>
               <input type="range" id="slBodyRelief" min="0" max="100" step="5" value="65">
@@ -349,12 +376,34 @@
             <span class="ui-label">形状</span>
             <div class="seg seg--fill" id="primitiveShapeGrid" data-glider="accent"></div>
           </div>
-          <div class="primitive-hint-card" id="primitiveHintCard">
-            <div class="prim-hint-copy">
-              <div class="prim-hint-title" id="primitiveHintTitle">透视参照盒</div>
-              <div class="prim-hint-desc" id="primitiveHintDesc">适合练习透视结构与基础三大面光影</div>
+          <div class="prim-xform-grid" id="primXformGrid">
+            <div class="param-row">
+              <div class="param-meta">
+                <span>比例缩放</span>
+                <span class="num resettable" id="valPrimScale" title="点击恢复 1.00×">1.00×</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:calc(6px + (100% - 12px) * 0.3846);"></span>
+                <input type="range" id="slPrimScale" min="0.5" max="1.8" step="0.02" value="1">
+              </div>
             </div>
-            <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnPrimToLight">渲染设置 ▸</button>
+            <div class="param-row">
+              <div class="param-meta">
+                <span>水平朝向</span>
+                <span class="num resettable" id="valPrimRotY" title="点击恢复 0°">0°</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:50%;"></span>
+                <input type="range" id="slPrimRotY" min="-180" max="180" step="1" value="0">
+              </div>
+            </div>
+          </div>
+          <div class="prim-hint-bar" id="primitiveHintCard">
+            <span class="prim-hint-desc" id="primitiveHintDesc">适合练习透视结构与基础三大面光影</span>
+            <div class="prim-hint-actions">
+              <button class="text-btn" id="btnPrimResetXform" type="button" title="恢复默认缩放与朝向" disabled>归零</button>
+              <button class="text-btn text-btn--cam" id="btnPrimToLight" type="button" title="前往渲染页调节光影与镜头">渲染 ▸</button>
+            </div>
           </div>
         </div>
 
@@ -450,13 +499,25 @@
                 <circle cx="10.3" cy="10.3" r="0.9" fill="currentColor" stroke="none"/>
               </svg>
             </button>
-            <button class="icon-btn" id="btnUndoPose" title="撤销上一步姿态" disabled>
+            <button class="icon-btn" id="btnUndoPose" title="撤销上一步姿态 (Ctrl+Z)" disabled>
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4.2 6.5H10a3.2 3.2 0 1 1 0 6.4H7.2"/>
                 <path d="M6.4 4.2L4 6.5l2.4 2.3"/>
               </svg>
             </button>
-            <button class="icon-btn" id="btnMirrorPose" title="左右镜像姿态">
+            <button class="icon-btn" id="btnRedoPose" title="重做姿态 (Ctrl+Shift+Z)" disabled>
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11.8 6.5H6a3.2 3.2 0 1 0 0 6.4h2.8"/>
+                <path d="M9.6 4.2L12 6.5 9.6 8.8"/>
+              </svg>
+            </button>
+            <button class="icon-btn" id="btnSnapFloor" title="一键贴地 (G)">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 2.6v7.4M5.4 7.6L8 10.2l2.6-2.6"/>
+                <path d="M3 13h10"/>
+              </svg>
+            </button>
+            <button class="icon-btn" id="btnMirrorPose" title="左右镜像姿态 (M)">
               <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M8 2.5v11" stroke-dasharray="2 2"/>
                 <path d="M6 5L2.8 8 6 11V5zM10 5l3.2 3-3.2 3V5z"/>
@@ -501,15 +562,43 @@
 
         <!-- Mannequin Pose Content -->
         <div class="pose-body" id="poseMannequinSection">
-          <!-- Sub-view A: 90 Pose Presets + Split-Body Mix + Context-Sensitive Pose Morph Controls -->
+          <!-- Sub-view A: 168 Pose Presets + Search + Blend + Split-Body Mix + Morph Controls -->
           <div class="sub-pane active" id="poseSub-presets">
             <div class="pose-filter-row">
               <div class="tab-strip tab-strip--pills" id="poseCatStrip" data-glider="soft"></div>
-              <div class="seg seg--micro" id="poseScopeSeg" data-glider="accent" role="group" aria-label="动作套用部位">
-                <button class="seg-btn active" data-scope="full" title="点击动作时套用全身">全</button>
-                <button class="seg-btn" data-scope="upper" title="仅套用上半身（保留当前下肢坐立姿态）">上</button>
-                <button class="seg-btn" data-scope="lower" title="仅套用下半身（保留当前上肢与神态）">下</button>
+              <div class="pose-tools-inline">
+                <button class="icon-btn icon-btn--xs" id="btnTogglePoseSearch" type="button" title="搜索动作 / 星标筛选" aria-label="搜索动作">
+                  <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                    <circle cx="7.2" cy="7.2" r="4.2"/>
+                    <path d="M10.4 10.4L13.4 13.4"/>
+                  </svg>
+                </button>
+                <button class="icon-btn icon-btn--xs" id="btnTogglePoseBlend" type="button" title="A→B 双姿态渐变混合" aria-label="姿态混合">
+                  <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="5.8" cy="8" r="3.4"/>
+                    <circle cx="10.2" cy="8" r="3.4"/>
+                  </svg>
+                </button>
+                <div class="seg seg--micro" id="poseScopeSeg" data-glider="accent" role="group" aria-label="动作套用部位">
+                  <button class="seg-btn active" data-scope="full" title="点击动作时套用全身">全</button>
+                  <button class="seg-btn" data-scope="upper" title="仅套用上半身（保留当前下肢坐立姿态）">上</button>
+                  <button class="seg-btn" data-scope="lower" title="仅套用下半身（保留当前上肢与神态）">下</button>
+                </div>
               </div>
+            </div>
+            <div class="pose-search-bar" id="poseSearchBar" style="display:none;">
+              <input class="field-input pose-search-input" id="poseSearchInput" type="text" maxlength="24" placeholder="搜索 168 组动作（如：跳跃 / 坐 / 剑 / 枪）">
+              <button class="flat-btn flat-btn--sm" id="btnFilterFav" type="button" title="仅看星标收藏">★</button>
+              <button class="text-btn" id="btnClearPoseSearch" type="button" style="display:none;">清除</button>
+            </div>
+            <div class="pose-blend-bar" id="poseBlendBar" style="display:none;">
+              <div class="pose-blend-head">
+                <span class="pose-blend-label" id="poseBlendLabel">混合目标：点击任意动作设为 B</span>
+                <span class="num" id="valPoseBlend">0%</span>
+                <button class="text-btn text-btn--cam" id="btnCommitPoseBlend" type="button" disabled>定格</button>
+                <button class="text-btn" id="btnClosePoseBlend" type="button">关闭</button>
+              </div>
+              <input type="range" id="slPoseBlend" min="0" max="100" step="1" value="0" disabled>
             </div>
             <div class="pose-grid" id="posePresetGrid"></div>
             <div class="pose-morph-tray" id="poseMorphTray" style="display:none;">
@@ -548,6 +637,14 @@
               </div>
             </div>
             <div class="tab-strip tab-strip--pills" id="extCatStrip" data-glider="soft"></div>
+            <div class="ext-notice-slot" id="extHumanNoticeSlot">
+              <div class="ext-notice-clip">
+                <div class="ext-human-notice" id="extHumanNotice" style="display:none;">
+                  <span class="ext-human-notice-text" id="extHumanNoticeText"></span>
+                  <button class="ext-human-notice-btn" id="btnExtSwitchToSmooth" type="button">切至人偶</button>
+                </div>
+              </div>
+            </div>
             <div class="pose-grid" id="extPresetGrid"></div>
           </div>
 
@@ -599,10 +696,10 @@
             </div>
           </div>
 
-          <!-- Sub-view C: Saved Custom Poses -->
+          <!-- Sub-view C: Saved Custom Poses (Up to 24 Per-Slot Keys) -->
           <div class="sub-pane" id="poseSub-saved">
             <div class="saved-head">
-              <span class="ui-label">我的动作槽位 (最多 6 组)</span>
+              <span class="ui-label" id="savedPoseHeading">我的动作槽位 (0/24)</span>
               <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnSaveCustomPose">+ 保存当前</button>
             </div>
             <div class="saved-list" id="customPoseList"></div>
@@ -708,26 +805,30 @@
             <button class="tab-btn" data-render-sub="lens" role="tab">镜头</button>
           </div>
           <div class="sheet-actions">
-            <button class="text-btn text-btn--pill" id="btnToonOutline" title="动漫二分模式下开关布料轮廓描边" aria-pressed="true" style="display:none;">描边</button>
             <button class="text-btn" id="btnResetRenderSub" title="恢复当前页默认参数">默认</button>
           </div>
         </div>
 
         <div class="render-body" id="renderBody">
-          <!-- Sub-pane A: Shading Mode & Cel-Shading (三渲二) -->
+          <!-- Sub-pane A: Cel-Shading (三渲二) Parameters & Quick Toggle -->
           <div class="render-sub-pane active" id="renderSub-style">
-            <div class="inline-cfg-row">
-              <span class="ui-label">模式</span>
-              <div class="seg seg--fill" id="renderModeSeg" data-glider="accent" role="group" aria-label="渲染模式">
-                <button class="seg-btn active" data-style="clay">素模</button>
-                <button class="seg-btn" data-style="toon">二分</button>
-                <button class="seg-btn" data-style="cel">三渲二</button>
-                <button class="seg-btn" data-style="wireframe">线框</button>
-                <button class="seg-btn" data-style="original" id="btnRenderOriginalMat" style="display:none;">原材质</button>
+            <div class="render-style-bar" id="renderStyleStatusBar">
+              <div class="render-style-meta">
+                <span class="ui-label">当前</span>
+                <span class="render-style-name" id="renderStyleName">石膏素模</span>
               </div>
+              <button class="render-cel-switch-btn" id="rowToggleCelMode" type="button" title="一键开关三渲二赛璐璐着色（也可由左上角快捷切换）">
+                <span>三渲二</span>
+                <span class="switch" id="toggleCelMode"></span>
+              </button>
             </div>
 
-            <div class="cel-panel" id="celConfigPanel" style="display:none;">
+            <div class="inline-cfg-row matcap-row" id="matcapConfigRow">
+              <span class="ui-label">雕塑球</span>
+              <div class="seg seg--fill" id="matcapPresetSeg" data-glider="accent" role="group" aria-label="MatCap 雕塑材质球"></div>
+            </div>
+
+            <div class="cel-panel" id="celConfigPanel">
               <div class="inline-cfg-row">
                 <span class="ui-label">色系</span>
                 <div class="seg seg--fill" id="celPresetSeg" data-glider="accent" role="group" aria-label="三渲二色系"></div>
@@ -749,18 +850,10 @@
                   <input type="range" id="slCelRim" min="0" max="100" step="5" value="65">
                 </div>
                 <div class="param-row">
-                  <div class="param-meta"><span>二影深度</span><span class="num resettable" id="valCelDeep" title="点击恢复默认">55%</span></div>
+                  <div class="param-meta"><span>二影深度</span><span class="num resettable" id="valCelDeep" title="点击恢复默认（0% 为纯二分）">55%</span></div>
                   <input type="range" id="slCelDeep" min="0" max="100" step="5" value="55">
                 </div>
               </div>
-            </div>
-
-            <div class="render-mode-card" id="renderModeCard">
-              <div class="render-mode-copy">
-                <div class="render-mode-title" id="renderModeTitle">石膏素模</div>
-                <div class="render-mode-desc" id="renderModeDesc">柔和物理明暗过渡，适合观察体块转折与三大面光影</div>
-              </div>
-              <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnQuickEnableCel" type="button">开启三渲二 ▸</button>
             </div>
           </div>
 
@@ -803,24 +896,43 @@
             </div>
           </div>
 
-          <!-- Sub-pane C: Camera Lens & Focal Presets -->
+          <!-- Sub-pane C: Camera Lens, Framing & Roll -->
           <div class="render-sub-pane" id="renderSub-lens">
-            <div class="lens-block">
-              <div class="sec-row">
-                <span class="ui-label">镜头焦距</span>
-                <span class="ui-val focal-readout" id="fovReadout" title="点击恢复 50mm 标准镜头">50mm · 标准</span>
+            <div class="inline-cfg-row" id="lensShotRow">
+              <span class="ui-label">景别</span>
+              <div class="seg seg--fill lens-shot-seg" id="lensShotSeg" data-glider="accent" role="group" aria-label="快捷景别取景">
+                <button class="seg-btn active" type="button" data-shot="full" title="一键构图至全身视角">全身</button>
+                <button class="seg-btn" type="button" data-shot="half" title="一键构图至腰部以上半身">半身</button>
+                <button class="seg-btn" type="button" data-shot="bust" title="一键构图至胸像与肩颈特写">胸像</button>
+              </div>
+            </div>
+            <div class="param-row lens-block" id="lensFocalRow">
+              <div class="param-meta">
+                <span>镜头焦距</span>
+                <span class="num resettable focal-readout" id="fovReadout" title="点击恢复 50mm 标准镜头">50mm · 标准</span>
               </div>
               <div class="range-wrap">
                 <span class="range-zero-tick" id="focalStdTick" style="left:calc(6px + (100% - 12px) * 0.4434);"></span>
                 <input type="range" id="slFocal" min="0" max="1000" step="1" value="443" aria-label="镜头焦距" title="拖动连续变焦 (12mm–300mm)，双击恢复 50mm">
               </div>
             </div>
-            <div class="lens-presets-block">
-              <span class="ui-label">常用焦段</span>
-              <div class="seg seg--fill" id="focalPresetSeg" data-glider="accent" role="group" aria-label="常用焦段预设"></div>
+            <div class="param-row" id="lensRollRow">
+              <div class="param-meta">
+                <span>画面倾斜</span>
+                <span class="num resettable" id="valCamRoll" title="点击恢复 0° 水平视角">0°</span>
+              </div>
+              <div class="range-wrap">
+                <span class="range-zero-tick" style="left:50%;"></span>
+                <input type="range" id="slCamRoll" min="-35" max="35" step="1" value="0" aria-label="画面倾斜角度" title="荷兰角/倾斜构图 (-35°~+35°)，双击归零">
+              </div>
             </div>
-            <div class="lens-hint-row">
-              <span class="micro-hint" id="lensHintText">50mm 接近人眼自然透视，适合日常立绘与比例参考</span>
+            <div class="guide-sync-row" id="lensGuideSyncRow">
+              <button class="flat-btn flat-btn--accent flat-btn--sm" id="btnSyncPerspGuide" type="button" title="把当前 3D 镜头视角、俯仰与焦距同步到 ReveriePaint 画布 3D 透视参考线">同步 3D 透视线</button>
+              <button class="flat-btn flat-btn--sm" id="btnPullPerspGuide" type="button" title="从 ReveriePaint 当前画布 3D 透视参考线反同步视角">读取画布透视</button>
+              <button class="render-cel-switch-btn" id="rowAutoGuideSync" type="button" title="拖动 3D 镜头时自动联动画布 3D 透视参考线">
+                <span>联动</span>
+                <span class="switch" id="swAutoGuideSync"></span>
+              </button>
             </div>
           </div>
         </div>
@@ -862,13 +974,40 @@
               </div>
             </div>
 
+            <div class="stamp-inline-row" id="rowStampPassMode">
+              <span class="ui-label">通道</span>
+              <div class="seg seg--fill" id="stampPassModeSeg" data-glider="accent" role="group" aria-label="单层或多通道图层组输出">
+                <button class="seg-btn active" type="button" data-pass-mode="single" title="合并渲染为单个透明参考图层">单层参考</button>
+                <button class="seg-btn" type="button" data-pass-mode="multipass" title="分离线稿/素模/阴影/高光/地面影并自动打组与设混合模式">多通道图层组</button>
+              </div>
+            </div>
+
+            <div class="pass-chip-row" id="multiPassChecks" style="display:none;">
+              <button class="pass-chip active" type="button" data-pass-id="lineart">线稿[正片]</button>
+              <button class="pass-chip active" type="button" data-pass-id="base">素模[正常]</button>
+              <button class="pass-chip active" type="button" data-pass-id="shadow">阴影[正片]</button>
+              <button class="pass-chip active" type="button" data-pass-id="rim">高光[滤色]</button>
+              <button class="pass-chip active" type="button" data-pass-id="groundShadow">地面影</button>
+            </div>
+
             <div class="stamp-inline-row">
               <span class="ui-label">色标</span>
               <div class="color-dots" id="colorLabelDots"></div>
             </div>
           </div>
 
-          <div class="stamp-inline-row">
+          <div class="stamp-inline-row" id="rowStampAspect">
+            <span class="ui-label">输出画幅</span>
+            <div class="seg seg--fill" id="aspectGrid" data-glider="accent" role="group" aria-label="输出画幅比例">
+              <button class="seg-btn active" type="button" data-aspect="viewport" title="按当前可见视口比例完整输出">视口</button>
+              <button class="seg-btn" type="button" data-aspect="canvas" id="btnAspectCanvas" title="按当前宿主画布长宽比取景">画布</button>
+              <button class="seg-btn" type="button" data-aspect="3:4" title="竖幅 3:4 构图（立绘/半身常用）">3:4</button>
+              <button class="seg-btn" type="button" data-aspect="1:1" title="方形 1:1 构图（头像/胸像常用）">1:1</button>
+              <button class="seg-btn" type="button" data-aspect="4:3" title="横幅 4:3 构图（场景/动态常用）">4:3</button>
+            </div>
+          </div>
+
+          <div class="stamp-inline-row" id="rowStampRes">
             <span class="ui-label">渲染上限</span>
             <div class="seg seg--fill" id="resGrid" data-glider="accent">
               <button class="seg-btn" data-res="1024">1024 px</button>
@@ -879,17 +1018,28 @@
 
           <div class="stamp-switches" id="stampSwitches">
             <div class="switch-row" id="rowAutoTransform" title="落图后自动切换原生变换工具并收起面板">
-              <span>导出后收起面板</span>
+              <span>导出后收起</span>
               <span class="switch on" id="toggleAutoTransform"></span>
             </div>
             <div class="switch-row" id="rowIncludeGrid" title="导出/下载时保留地面透视网格">
-              <span>渲染地面网格</span>
+              <span>含地面网格</span>
               <span class="switch" id="toggleIncludeGrid"></span>
+            </div>
+            <div class="switch-row" id="rowSobelInkExport" title="导出时叠加基于深度+法线的 Sobel 清晰内轮廓线">
+              <span>Sobel 内线稿</span>
+              <span class="switch" id="toggleSobelInkExport"></span>
             </div>
           </div>
         </div>
 
         <div class="stamp-footer">
+          <button class="flat-btn stamp-preview-btn" id="btnPreviewStamp" type="button" title="预览实际导出的透明底成图与像素规格">
+            <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1.8 8s2.4-3.8 6.2-3.8S14.2 8 14.2 8s-2.4 3.8-6.2 3.8S1.8 8 1.8 8z"/>
+              <circle cx="8" cy="8" r="1.8"/>
+            </svg>
+            <span>预览</span>
+          </button>
           <button class="cta-btn" id="btnPrimaryStamp" title="执行落图到画布或下载透明 PNG">
             <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 2.5v7.2M5.2 7.2L8 10l2.8-2.8"/>
@@ -997,6 +1147,34 @@
           <div class="ext-modal-empty" id="extModalEmpty">
             <span>暂无模型</span>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pre-Export Transparent Checkerboard Preview Modal -->
+    <div class="export-preview-overlay" id="exportPreviewOverlay" aria-hidden="true">
+      <div class="export-preview-card" id="exportPreviewCard" role="dialog" aria-modal="true" aria-label="导出成图预览">
+        <div class="ext-modal-head">
+          <div class="export-preview-title-wrap">
+            <span class="ext-modal-title">导出成图预览</span>
+            <span class="export-preview-ratio" id="exportPreviewRatio">视口</span>
+          </div>
+          <button class="joint-bar-btn" id="btnCloseExportPreview" type="button" aria-label="关闭预览">
+            <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="export-preview-stage" id="exportPreviewStage">
+          <img id="exportPreviewImg" alt="透明底导出成图预览" draggable="false">
+        </div>
+
+        <div class="export-preview-meta" id="exportPreviewMeta"></div>
+
+        <div class="export-preview-foot">
+          <button class="flat-btn" id="btnExportPreviewBack" type="button">返回调整</button>
+          <button class="cta-btn" id="btnExportPreviewConfirm" type="button">确认导出</button>
         </div>
       </div>
     </div>

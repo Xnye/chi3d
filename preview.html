@@ -329,7 +329,7 @@
       <div class="toolbar-left">
         <div class="app-title">
           <span>ReveriePaint 插件预览台</span>
-          <span class="chip">xnye.chi3d v0.2.0</span>
+          <span class="chip">xnye.chi3d v1.0.0</span>
         </div>
         <div class="ctrl-group" id="docSizeGroup">
           <button class="btn active" data-w="1200" data-h="1600">1200×1600</button>
@@ -348,6 +348,12 @@
           <button class="btn" data-theme="purple">紫夜主题</button>
           <button class="btn" data-theme="light">浅色主题</button>
         </div>
+        <div class="ctrl-group" id="viewportPresetGroup" title="测试竖屏 / 横屏自动分栏 / 极窄参考尺寸">
+          <button class="btn active" data-vp="340x480">竖屏</button>
+          <button class="btn" data-vp="520x340">横屏分栏</button>
+          <button class="btn" data-vp="180x220">极窄参考</button>
+        </div>
+        <button class="btn outline" id="btnToggleMirror">画布镜像: 关</button>
         <button class="btn outline" id="btnClearCanvas">清空画布落图</button>
         <button class="btn outline" id="btnToggleCollapse">收起/展开面板</button>
         <button class="btn outline" id="btnResetStore">重置缓存状态</button>
@@ -438,8 +444,20 @@
     let currentTheme = "dark";
     let simDoc = { width: 1200, height: 1600, name: "预览草稿.rev" };
     let simSupportsStampImage = true;
-    let simLayers = [{ name: "背景层", opacity: 1, colorLabel: 0, pixels: null }];
+    let simCanvasMirrored = false;
+    let simGuide = { visible: false, mode: "off", perspective3d: false, perspectiveYawDeg: 24, perspectivePitchDeg: 10, perspectiveRollDeg: 0, perspectiveFovDeg: 27 };
+    let simSettings = {
+      language: "auto",
+      touchDensity: "comfortable",
+      autoMirrorSync: true,
+      defaultGroundShadow: true,
+      defaultSobelInk: false,
+      autoSyncGuide: false
+    };
+    let simLayers = [{ name: "背景层", opacity: 1, blendMode: "normal", colorLabel: 0, pixels: null }];
     let panelBounds = { width: 340, height: 480, collapsed: false };
+    const utf8Encoder = new TextEncoder();
+    const utf8Len = (s) => utf8Encoder.encode(String(s || "")).length;
     const saveJobs = new Map();
     const listeners = new Map();
 
@@ -526,12 +544,18 @@
         if (!layer.canvas) continue;
         simCtx.save();
         simCtx.globalAlpha = layer.opacity;
+        const bm = layer.blendMode || "normal";
+        simCtx.globalCompositeOperation = bm === "multiply" ? "multiply" : (bm === "screen" ? "screen" : "source-over");
         simCtx.drawImage(layer.canvas, 0, 0);
         simCtx.restore();
       }
+      simCanvas.style.transform = simCanvasMirrored ? "scaleX(-1)" : "";
       const mp = (simDoc.width * simDoc.height / 1e6).toFixed(2);
+      const guideNote = simGuide.visible && simGuide.perspective3d
+        ? ` · 3D透视线(${simGuide.perspectiveYawDeg}°/${simGuide.perspectivePitchDeg}°/${simGuide.perspectiveFovDeg}°)`
+        : "";
       document.getElementById("docInfoText").textContent =
-        `模拟画布：${simDoc.width} × ${simDoc.height} px (${mp}M px)`;
+        `模拟画布：${simDoc.width} × ${simDoc.height} px (${mp}M px)${simCanvasMirrored ? " · 已镜像" : ""}${guideNote}`;
       document.getElementById("layerInfoText").textContent =
         `图层数：${simLayers.length}（当前：${simLayers[simLayers.length - 1].name}）`;
     }
@@ -685,7 +709,27 @@
       }
     };
 
+    function enforceStoreSet(key, value) {
+      const k = String(key || "");
+      const v = String(value || "");
+      if (!k || utf8Len(k) > 64) return { ok: false, error: "store key too long (>64B UTF-8)" };
+      if (utf8Len(v) > 8192) return { ok: false, error: "store value too large (>8KiB UTF-8)" };
+      let total = utf8Len(k) + utf8Len(v);
+      for (const lsKey of Object.keys(localStorage)) {
+        if (!lsKey.startsWith(STORE_PREFIX)) continue;
+        const rk = lsKey.slice(STORE_PREFIX.length);
+        if (rk === k) continue;
+        total += utf8Len(rk) + utf8Len(localStorage.getItem(lsKey) || "");
+      }
+      if (total > 65536) return { ok: false, error: "store total quota exceeded (>64KiB)" };
+      localStorage.setItem(STORE_PREFIX + k, v);
+      return { ok: true };
+    }
+
     window.__REVERIE_MOCK__ = {
+      log(level, msg) {
+        if (level === "warn" || level === "error") console[level](msg);
+      },
       on(event, fn) {
         if (!listeners.has(event)) listeners.set(event, new Set());
         listeners.get(event).add(fn);
@@ -696,6 +740,14 @@
       closePanel() {
         applyPanelBounds({ collapsed: true });
       },
+      invoke(method, args = {}) {
+        if (method === "store.set") return enforceStoreSet(args.key, args.value);
+        if (method === "store.get") {
+          const val = localStorage.getItem(STORE_PREFIX + args.key);
+          return val === null ? { ok: true, value: { value: null } } : { ok: true, value: { value: val } };
+        }
+        return { ok: false, error: "sync mock only handles store.get/set" };
+      },
       async invokeAsync(method, args = {}) {
         switch (method) {
           case "store.get": {
@@ -703,8 +755,52 @@
             return val === null ? { ok: true, value: { value: null } } : { ok: true, value: { value: val } };
           }
           case "store.set": {
-            localStorage.setItem(STORE_PREFIX + args.key, String(args.value || ""));
+            return enforceStoreSet(args.key, args.value);
+          }
+          case "store.delete": {
+            const exists = localStorage.getItem(STORE_PREFIX + args.key) !== null;
+            localStorage.removeItem(STORE_PREFIX + args.key);
+            return { ok: true, value: { deleted: exists } };
+          }
+          case "store.keys": {
+            const keys = Object.keys(localStorage)
+              .filter((k) => k.startsWith(STORE_PREFIX))
+              .map((k) => k.slice(STORE_PREFIX.length))
+              .sort();
+            return { ok: true, value: { keys } };
+          }
+          case "settings.getAll": {
+            return { ok: true, value: { ...simSettings } };
+          }
+          case "settings.get": {
+            return { ok: true, value: { value: simSettings[args.key] } };
+          }
+          case "settings.set": {
+            simSettings[args.key] = args.value;
             return { ok: true };
+          }
+          case "view.get": {
+            return {
+              ok: true,
+              value: {
+                zoom: 1,
+                rotationDeg: 0,
+                mirror: simCanvasMirrored,
+                panX: 0,
+                panY: 0,
+                width: simDoc.width,
+                height: simDoc.height
+              }
+            };
+          }
+          case "guide.get": {
+            return { ok: true, value: { ...simGuide } };
+          }
+          case "guide.set": {
+            Object.assign(simGuide, args || {});
+            renderSimCanvas();
+            emitHostEvent("guide.changed", { ...simGuide });
+            return { ok: true, value: { ...simGuide } };
           }
           case "workspace.put": {
             const key = String(args.key || "");
@@ -905,9 +1001,28 @@
           case "layers.setOpacity": {
             const layer = simLayers[args.index];
             if (layer) {
-              layer.opacity = Math.max(0, Math.min(1, Number(args.opacity) || 1));
+              const rawOp = args.opacity === undefined ? 1 : Number(args.opacity);
+              layer.opacity = Math.max(0, Math.min(1, Number.isFinite(rawOp) ? rawOp : 1));
               renderSimCanvas();
             }
+            return { ok: true };
+          }
+          case "layers.setBlendMode": {
+            const layer = simLayers[args.index];
+            if (layer && typeof args.mode === "string") {
+              layer.blendMode = args.mode;
+              renderSimCanvas();
+            }
+            return { ok: true };
+          }
+          case "layers.group": {
+            const indices = Array.isArray(args.indices) ? args.indices : [];
+            if (indices.length === 0) return { ok: false, error: "empty indices" };
+            showHostToast(`已创建图层组「${args.name || "组"}」(${indices.length} 层)`);
+            return { ok: true, value: { name: args.name || "组", count: indices.length } };
+          }
+          case "file.cancel": {
+            if (args.jobId) saveJobs.delete(args.jobId);
             return { ok: true };
           }
           case "layers.setColorLabel": {
@@ -1012,8 +1127,31 @@
       showHostToast("已清空模拟画布落图");
     });
 
+    document.querySelectorAll("#viewportPresetGroup .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#viewportPresetGroup .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const [w, h] = String(btn.dataset.vp || "340x480").split("x").map(Number);
+        applyPanelBounds({ width: w, height: h, collapsed: false }, false);
+        emitHostEvent("panel.boundsChanged", { width: w, height: h, collapsed: false });
+      });
+    });
+
+    document.getElementById("btnToggleMirror").addEventListener("click", (e) => {
+      simCanvasMirrored = !simCanvasMirrored;
+      e.target.textContent = simCanvasMirrored ? "画布镜像: 开" : "画布镜像: 关";
+      e.target.classList.toggle("active", simCanvasMirrored);
+      renderSimCanvas();
+      emitHostEvent("viewport.changed", { mirror: simCanvasMirrored });
+    });
+
     function toggleCollapse() {
       applyPanelBounds({ collapsed: !panelBounds.collapsed });
+      emitHostEvent("panel.boundsChanged", {
+        width: panelBounds.width,
+        height: panelBounds.height,
+        collapsed: panelBounds.collapsed
+      });
     }
     document.getElementById("btnToggleCollapse").addEventListener("click", toggleCollapse);
     document.getElementById("btnHeadCollapse").addEventListener("click", toggleCollapse);

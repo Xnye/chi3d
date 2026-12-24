@@ -1,5 +1,5 @@
 // chi3d (xnye.chi3d) - Declarative Macro Pose Controls (Pose Morphs)
-// Provides coordinated multi-joint parametric adjustments for 30 high-frequency poses.
+// Provides coordinated multi-joint parametric adjustments for 60 high-frequency poses.
 // Every control defines sparse joint-axis deltas relative to the base preset at `default`,
 // allowing multiple controls on the same pose to compose smoothly without overwriting each other.
 
@@ -813,7 +813,7 @@ export const POSE_CONTROLS = {
         pelvis: { rx: -6, ry: 58, ty: 0.03 },
         spine: { rx: -6, ry: 34, rz: 6 },
         chest: { rx: -6, ry: 42, rz: 6 },
-        head: { rx: 4, ry: -96, rz: -6 },
+        head: { rx: 4, ry: -40, rz: -6 },
         rShoulder: { rx: 94, ry: 24, rz: -24 },
         rElbow: { rx: -104, ry: -10 },
         lShoulder: { rx: -44, ry: -24, rz: -10 },
@@ -875,10 +875,10 @@ export const POSE_CONTROLS = {
         pelvis: { rx: 12, ry: -68, rz: 8, ty: -0.06 },
         spine: { rx: 10, ry: -38, rz: -8 },
         chest: { rx: 8, ry: -46, rz: -8 },
-        head: { rx: -6, ry: 96, rz: 6 },
+        head: { rx: -6, ry: 50, rz: 6 },
         rShoulder: { rx: 94, ry: 52, rz: 36 },
         rElbow: { rx: 24, ry: -20 },
-        lShoulder: { rx: 46, ry: -66, rz: 24 },
+        lShoulder: { rx: 46, ry: -48, rz: 24 },
         lElbow: { rx: 32 },
         rHip: { rx: -14 },
         rKnee: { rx: 14 }
@@ -893,7 +893,7 @@ export const POSE_CONTROLS = {
       minLabel: "单手潇洒",
       maxLabel: "双手重斩",
       neg: {
-        lShoulder: { rx: 96, ry: -54, rz: 28 },
+        lShoulder: { rx: 96, ry: -48, rz: 28 },
         lElbow: { rx: 28, ry: 24 }
       },
       pos: {
@@ -1073,7 +1073,7 @@ export const POSE_CONTROLS = {
         lHip: { rx: 18 },
         lKnee: { rx: -22 },
         rHip: { rx: -8 },
-        rKnee: { rx: -16 }
+        rKnee: { rx: -14 }
       },
       pos: {
         pelvis: { rx: 8, ty: -0.14 },
@@ -1265,7 +1265,7 @@ export const POSE_CONTROLS = {
         chest: { rx: 18, ry: 48, rz: 14 },
         head: { rx: -10, ry: -92, rz: -8 },
         rShoulder: { rx: -48, ry: -26, rz: 92 },
-        rElbow: { rx: 82, ry: -14 },
+        rElbow: { rx: 72, ry: -14 },
         rHand: { rx: 40 },
         lShoulder: { rx: 88, ry: 22, rz: -26 },
         lElbow: { rx: -48 },

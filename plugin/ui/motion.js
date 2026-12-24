@@ -2,10 +2,16 @@
 // Strictly compositor-only (transform / opacity via WAAPI FLIP), batched read/write rAF,
 // shared ResizeObserver, zero forced reflows, and minimal GPU layer count.
 
-const REDUCED_MOTION =
-  typeof window !== "undefined" &&
-  window.matchMedia &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const REDUCED_MOTION_MQ =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+let REDUCED_MOTION = Boolean(REDUCED_MOTION_MQ && REDUCED_MOTION_MQ.matches);
+if (REDUCED_MOTION_MQ && typeof REDUCED_MOTION_MQ.addEventListener === "function") {
+  REDUCED_MOTION_MQ.addEventListener("change", (ev) => {
+    REDUCED_MOTION = Boolean(ev.matches);
+  });
+}
 
 const EASE_EXPO = "cubic-bezier(0.08, 0.94, 0.16, 1)";
 const EASE_SNAPPY = "cubic-bezier(0.1, 0.96, 0.2, 1)";
@@ -375,12 +381,62 @@ function initOverlayBridges() {
     }
   }
 
+  // Extremities Human Notice Bar: smooth expand/collapse + differential text slide
+  const extNoticeSlot = document.getElementById("extHumanNoticeSlot");
+  const extNotice = document.getElementById("extHumanNotice");
+  const extNoticeText = document.getElementById("extHumanNoticeText");
+  if (extNotice && extNoticeSlot) {
+    let wasExtNoticeOpen = false;
+    const syncExtNotice = () => {
+      const open = extNotice.style.display !== "none";
+      extNoticeSlot.classList.toggle("is-open", open);
+      wasExtNoticeOpen = open;
+    };
+    const moExtNotice = new MutationObserver(syncExtNotice);
+    moExtNotice.observe(extNotice, { attributes: true, attributeFilter: ["style"] });
+    syncExtNotice();
+
+    if (extNoticeText) {
+      let lastNoticeTxt = extNoticeText.textContent || "";
+      const moExtNoticeText = new MutationObserver(() => {
+        const nextTxt = extNoticeText.textContent || "";
+        const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+        if (ready && wasExtNoticeOpen && nextTxt && nextTxt !== lastNoticeTxt) {
+          playAnim(
+            extNoticeText,
+            [
+              { opacity: 0.25, transform: "translate3d(8px, 0, 0)" },
+              { opacity: 1, transform: "translate3d(0, 0, 0)" }
+            ],
+            { duration: 220, easing: EASE_EXPO }
+          );
+        }
+        lastNoticeTxt = nextTxt;
+      });
+      moExtNoticeText.observe(extNoticeText, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
   // Pose Morph Tray: slide-in reveal, title/badge switch & slider grid cascade
   const morphTray = document.getElementById("poseMorphTray");
   const morphTitle = document.getElementById("poseMorphTitle");
   const morphCount = document.getElementById("poseMorphCount");
   const morphGrid = document.getElementById("poseMorphGrid");
+  const btnToggleMorph = document.getElementById("btnToggleMorphTray");
   if (morphTray) {
+    if (btnToggleMorph) {
+      btnToggleMorph.addEventListener("click", () => {
+        const trayAnim = activeAnims.get(morphTray);
+        if (trayAnim) {
+          try { trayAnim.cancel(); } catch (_) {}
+        }
+        const headEl = morphTray.querySelector(".pose-morph-head");
+        const headAnim = headEl ? activeAnims.get(headEl) : null;
+        if (headAnim) {
+          try { headAnim.cancel(); } catch (_) {}
+        }
+      }, true);
+    }
     let wasMorphOpen = morphTray.style.display !== "none";
     let morphJustOpenedAt = -999;
     const moMorphVis = new MutationObserver(() => {
@@ -484,9 +540,11 @@ function runHorizontalCascade(items, dirSign = 1, groupKey = "pane") {
   cancelGroup(groupKey);
 
   const offsetPx = dirSign >= 0 ? 12 : -12;
+  // Omit `opacity` on end keyframe so dimmed (.is-inactive) elements animate cleanly
+  // from 0 -> their computed CSS opacity (e.g. 0.56) instead of flashing to 1.0 and snapping back!
   const keyframes = [
     { opacity: 0, transform: `translate3d(${offsetPx}px, 0, 0)` },
-    { opacity: 1, transform: "translate3d(0, 0, 0)" }
+    { transform: "translate3d(0, 0, 0)" }
   ];
 
   for (let i = 0; i < items.length; i++) {
@@ -593,14 +651,16 @@ function collectRenderSubTiers(renderSub, baseTier = 0) {
   const items = [];
   if (!renderSub) return items;
   if (renderSub.id === "renderSub-style") {
-    const modeRow = renderSub.querySelector(":scope > .inline-cfg-row");
+    const statusBar = renderSub.querySelector("#renderStyleStatusBar");
+    const matcapRow = renderSub.querySelector("#matcapConfigRow");
     const celPanel = renderSub.querySelector("#celConfigPanel");
-    const modeCard = renderSub.querySelector("#renderModeCard");
-    if (modeRow) items.push({ el: modeRow, tier: baseTier });
+    let tier = baseTier;
+    if (statusBar) items.push({ el: statusBar, tier: tier++ });
+    if (matcapRow && matcapRow.style.display !== "none") {
+      items.push({ el: matcapRow, tier: tier++ });
+    }
     if (celPanel && celPanel.style.display !== "none") {
-      items.push({ el: celPanel, tier: baseTier + 1 });
-    } else if (modeCard && modeCard.style.display !== "none") {
-      items.push({ el: modeCard, tier: baseTier + 1 });
+      items.push({ el: celPanel, tier: Math.min(3, tier++) });
     }
   } else if (renderSub.id === "renderSub-light") {
     const topGrid = renderSub.querySelector(".light-top-grid");
@@ -608,12 +668,15 @@ function collectRenderSubTiers(renderSub, baseTier = 0) {
     if (topGrid) items.push({ el: topGrid, tier: baseTier });
     if (sliders) items.push({ el: sliders, tier: baseTier + 1 });
   } else if (renderSub.id === "renderSub-lens") {
+    const shotRow = renderSub.querySelector("#lensShotRow");
     const lens = renderSub.querySelector(".lens-block");
-    const presets = renderSub.querySelector(".lens-presets-block");
-    const hint = renderSub.querySelector(".lens-hint-row");
-    if (lens) items.push({ el: lens, tier: baseTier });
-    if (presets) items.push({ el: presets, tier: baseTier + 1 });
-    if (hint) items.push({ el: hint, tier: baseTier + 2 });
+    const rollRow = renderSub.querySelector("#lensRollRow");
+    const guideRow = renderSub.querySelector("#lensGuideSyncRow");
+    let tier = baseTier;
+    if (shotRow) items.push({ el: shotRow, tier: tier++ });
+    if (lens) items.push({ el: lens, tier: tier++ });
+    if (rollRow) items.push({ el: rollRow, tier: Math.min(3, tier++) });
+    if (guideRow) items.push({ el: guideRow, tier: Math.min(3, tier) });
   } else {
     items.push({ el: renderSub, tier: baseTier });
   }
@@ -651,15 +714,24 @@ function collectSubPaneTiers(subPane, baseTier = 0) {
     const morph = subPane.querySelector("#poseMorphTray");
     if (cats) items.push({ el: cats, tier: baseTier });
     if (grid) items.push({ el: grid, tier: baseTier + 1 });
-    if (morph && morph.style.display !== "none") items.push({ el: morph, tier: baseTier + 2 });
+    if (morph && morph.style.display !== "none") {
+      // Collapsed tray relies on CSS transform translate3d(0, calc(100% - 25px), 0);
+      // animating the tray container's transform/opacity would lift it mid-grid and bleed tiles through.
+      const morphTarget = morph.classList.contains("collapsed")
+        ? morph.querySelector(".pose-morph-head")
+        : morph;
+      if (morphTarget) items.push({ el: morphTarget, tier: baseTier + 2 });
+    }
   } else if (subPane.id === "poseSub-extremities") {
     const ctrl = subPane.querySelector(".ext-ctrl-row");
     const cats = subPane.querySelector("#extCatStrip");
+    const noticeSlot = subPane.querySelector("#extHumanNoticeSlot");
     const grid = subPane.querySelector("#extPresetGrid");
     let tier = baseTier;
     if (ctrl && ctrl.style.display !== "none") items.push({ el: ctrl, tier: tier++ });
     if (cats) items.push({ el: cats, tier: tier++ });
-    if (grid) items.push({ el: grid, tier: tier });
+    if (noticeSlot && noticeSlot.classList.contains("is-open")) items.push({ el: noticeSlot, tier: tier++ });
+    if (grid) items.push({ el: grid, tier: Math.min(3, tier) });
   } else if (subPane.id === "poseSub-joints") {
     const mapCol = subPane.querySelector(".body-map-col");
     const ctrlCol = subPane.querySelector(".joint-ctrl-col");
@@ -854,10 +926,61 @@ function initListReveals() {
     moExtGrid.observe(extGrid, { childList: true });
   }
 
-  // Model selector switches (directional cascade on revealed config section + glider sync)
+  // Model selector switches (differential cascade: only newly revealed section or rows animate)
   const modelGrid = document.getElementById("modelGrid");
   if (modelGrid) {
+    const cfgSec = document.getElementById("mannequinConfigSection");
+    const clothCfg = document.getElementById("clothConfigSection");
+    const primCfg = document.getElementById("primitiveConfigSection");
+    const extCfg = document.getElementById("externalModelSection");
+
+    const isShown = (el) => !!el && el.style.display !== "none";
+    const mannequinRows = cfgSec
+      ? [
+          document.getElementById("proportionRow"),
+          document.getElementById("bodyTypeGrid")?.closest(".inline-cfg-row"),
+          document.getElementById("surfaceStyleGrid")?.closest(".inline-cfg-row"),
+          document.getElementById("headScaleRow"),
+          document.getElementById("bodyReliefRow"),
+          document.getElementById("detailSideRow")
+        ].filter(Boolean)
+      : [];
+
+    const snapshotRowVis = () => {
+      const m = new Map();
+      for (const r of mannequinRows) m.set(r, isShown(r));
+      return m;
+    };
+
+    const getActiveSection = () => {
+      if (isShown(cfgSec)) return cfgSec;
+      if (isShown(clothCfg)) return clothCfg;
+      if (isShown(primCfg)) return primCfg;
+      if (isShown(extCfg)) return extCfg;
+      return null;
+    };
+
     let lastModelIdx = getActiveIndex(modelGrid, "button");
+    let lastActiveSection = getActiveSection();
+    let lastRowVis = snapshotRowVis();
+
+    const syncDiffRows = (dirSign) => {
+      const nextRowVis = snapshotRowVis();
+      const revealed = [];
+      let tier = 0;
+      for (const r of mannequinRows) {
+        const was = lastRowVis.get(r);
+        const now = nextRowVis.get(r);
+        if (!was && now) {
+          revealed.push({ el: r, tier: tier++ });
+        }
+      }
+      lastRowVis = nextRowVis;
+      if (revealed.length > 0) {
+        runHorizontalCascade(revealed, dirSign, "model-cfg");
+      }
+    };
+
     const moModel = new MutationObserver(() => {
       const nextModelIdx = getActiveIndex(modelGrid, "button");
       const modelChanged = nextModelIdx !== lastModelIdx;
@@ -868,29 +991,22 @@ function initListReveals() {
       const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
       const paneVisible = modelPane && modelPane.classList.contains("active");
 
-      const cfgSec = document.getElementById("mannequinConfigSection");
-      const clothCfg = document.getElementById("clothConfigSection");
-      const primCfg = document.getElementById("primitiveConfigSection");
-      const extCfg = document.getElementById("externalModelSection");
-
-      let activeSection = null;
-      if (cfgSec && cfgSec.style.display !== "none") {
-        activeSection = cfgSec;
-        syncGlidersIn(cfgSec, false);
-      } else if (clothCfg && clothCfg.style.display !== "none") {
-        activeSection = clothCfg;
-        syncGlidersIn(clothCfg, false);
-      } else if (primCfg && primCfg.style.display !== "none") {
-        activeSection = primCfg;
-        syncGlidersIn(primCfg, false);
-      } else if (extCfg && extCfg.style.display !== "none") {
-        activeSection = extCfg;
-        syncGlidersIn(extCfg, false);
+      const activeSection = getActiveSection();
+      if (activeSection) {
+        syncGlidersIn(activeSection, false);
       }
 
       if (ready && paneVisible && modelChanged && activeSection) {
-        runHorizontalCascade([{ el: activeSection, tier: 0 }], dirSign, "model-cfg");
+        if (activeSection !== lastActiveSection) {
+          runHorizontalCascade([{ el: activeSection, tier: 0 }], dirSign, "model-cfg");
+          lastRowVis = snapshotRowVis();
+        } else if (activeSection === cfgSec) {
+          syncDiffRows(dirSign);
+        }
+      } else {
+        lastRowVis = snapshotRowVis();
       }
+      lastActiveSection = activeSection;
 
       const clothHead = document.getElementById("clothPoseHead");
       if (clothHead && clothHead.style.display !== "none") {
@@ -902,6 +1018,55 @@ function initListReveals() {
       }
     });
     moModel.observe(modelGrid, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+
+    // Also animate differential row reveal when surface style toggles bodyReliefRow
+    const surfaceGrid = document.getElementById("surfaceStyleGrid");
+    if (surfaceGrid) {
+      let lastSurfIdx = getActiveIndex(surfaceGrid, ".seg-btn");
+      const moSurf = new MutationObserver(() => {
+        const nextIdx = getActiveIndex(surfaceGrid, ".seg-btn");
+        if (nextIdx === lastSurfIdx) return;
+        const dirSign = nextIdx > lastSurfIdx ? 1 : -1;
+        lastSurfIdx = nextIdx;
+        const modelPane = document.getElementById("pane-model");
+        const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+        if (ready && modelPane && modelPane.classList.contains("active")) {
+          syncDiffRows(dirSign);
+        } else {
+          lastRowVis = snapshotRowVis();
+        }
+      });
+      moSurf.observe(surfaceGrid, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
+  // Render style status name micro-slide when switching shading mode in top-left HUD or switch
+  const renderStyleName = document.getElementById("renderStyleName");
+  if (renderStyleName) {
+    let lastStyleName = renderStyleName.textContent || "";
+    const moStyleName = new MutationObserver(() => {
+      const next = renderStyleName.textContent || "";
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const lightPane = document.getElementById("pane-light");
+      const styleSub = document.getElementById("renderSub-style");
+      const visible = lightPane && lightPane.classList.contains("active") && styleSub && styleSub.classList.contains("active");
+      if (ready && visible && next && next !== lastStyleName) {
+        playAnim(
+          renderStyleName,
+          [
+            { opacity: 0.35, transform: "translate3d(6px, 0, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" }
+          ],
+          { duration: 220, easing: EASE_EXPO }
+        );
+        const matcapRow = document.getElementById("matcapConfigRow");
+        if (matcapRow) syncGlidersIn(matcapRow, false);
+        const celPanel = document.getElementById("celConfigPanel");
+        if (celPanel) syncGlidersIn(celPanel, false);
+      }
+      lastStyleName = next;
+    });
+    moStyleName.observe(renderStyleName, { childList: true, characterData: true, subtree: true });
   }
 
   // Primitive shape switcher micro-reveal on hint card
@@ -923,36 +1088,74 @@ function initListReveals() {
     moPrim.observe(primShapeGrid, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   }
 
-  // Stamp mode switcher ("导出画布" <-> "下载 PNG") directional body & CTA reveal
+  // Stamp mode switcher ("导出画布" <-> "下载 PNG") smooth directional cascade across all visible rows
   const stampModeSeg = document.getElementById("stampModeSeg");
   if (stampModeSeg) {
+    const exportOpts = document.getElementById("stampExportOptions");
+    const rowAspect = document.getElementById("rowStampAspect");
+    const rowRes = document.getElementById("rowStampRes");
+    const stampSwitches = document.getElementById("stampSwitches");
+    const docHint = document.getElementById("docModeHint");
+    const isShown = (el) => !!el && el.style.display !== "none";
     let lastStampModeIdx = getActiveIndex(stampModeSeg, ".seg-btn");
+
     const moStampMode = new MutationObserver(() => {
       const nextIdx = getActiveIndex(stampModeSeg, ".seg-btn");
       if (nextIdx === lastStampModeIdx) return;
       const dirSign = nextIdx > lastStampModeIdx ? 1 : -1;
       lastStampModeIdx = nextIdx;
+
+      const exportOpen = isShown(exportOpts);
       const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
       const stampPane = document.getElementById("pane-stamp");
-      if (!stampPane || !stampPane.classList.contains("active")) return;
-      const body = document.getElementById("stampSettingsBody");
       const label = document.getElementById("primaryStampLabel");
-      if (ready && body) {
-        runHorizontalCascade([{ el: body, tier: 0 }], dirSign, "stamp-mode");
+
+      if (ready && stampPane && stampPane.classList.contains("active")) {
+        const cascadeItems = [];
+        let tier = 0;
+        if (docHint) cascadeItems.push({ el: docHint, tier: tier++ });
+        if (exportOpen) cascadeItems.push({ el: exportOpts, tier: tier++ });
+        if (rowAspect) cascadeItems.push({ el: rowAspect, tier: Math.min(3, tier++) });
+        if (rowRes) cascadeItems.push({ el: rowRes, tier: Math.min(3, tier++) });
+        if (stampSwitches) cascadeItems.push({ el: stampSwitches, tier: Math.min(3, tier++) });
+        if (cascadeItems.length > 0) {
+          runHorizontalCascade(cascadeItems, dirSign, "stamp-mode");
+        }
+        if (label) {
+          playAnim(
+            label,
+            [
+              { opacity: 0.35, transform: `translate3d(${dirSign * 8}px, 0, 0)` },
+              { opacity: 1, transform: "translate3d(0, 0, 0)" }
+            ],
+            { duration: 220, easing: EASE_EXPO }
+          );
+        }
       }
-      if (ready && label) {
-        playAnim(
-          label,
-          [
-            { opacity: 0.35, transform: `translate3d(${dirSign * 8}px, 0, 0)` },
-            { opacity: 1, transform: "translate3d(0, 0, 0)" }
-          ],
-          { duration: 220, easing: EASE_EXPO }
-        );
-      }
+
+      const body = document.getElementById("stampSettingsBody");
       if (body) syncGlidersIn(body, false);
     });
     moStampMode.observe(stampModeSeg, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
+
+  // Multi-pass mode toggle ("单层参考" <-> "多通道图层组") micro-reveal on pass chips
+  const stampPassSeg = document.getElementById("stampPassModeSeg");
+  if (stampPassSeg) {
+    let lastPassIdx = getActiveIndex(stampPassSeg, ".seg-btn");
+    const moPass = new MutationObserver(() => {
+      const nextIdx = getActiveIndex(stampPassSeg, ".seg-btn");
+      if (nextIdx === lastPassIdx) return;
+      const dirSign = nextIdx > lastPassIdx ? 1 : -1;
+      lastPassIdx = nextIdx;
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const chips = document.getElementById("multiPassChecks");
+      const stampPane = document.getElementById("pane-stamp");
+      if (ready && stampPane && stampPane.classList.contains("active") && chips && chips.style.display !== "none") {
+        runHorizontalCascade([{ el: chips, tier: 0 }], dirSign, "stamp-pass");
+      }
+    });
+    moPass.observe(stampPassSeg, { subtree: true, attributes: true, attributeFilter: ["class"] });
   }
 
   // Cloth dynamic slider label micro-reveals on preset / obstacle switch
@@ -981,7 +1184,7 @@ function initListReveals() {
   observeLabelSlide("lblClothP2");
   observeLabelSlide("lblClothInnerParam");
 
-  // Joint sliders sweep cleanly as a single container unit when switching joint
+  // Joint sliders & selected joint title sweep cleanly when switching joint
   const jointSliders = document.getElementById("jointSliders");
   const jointLabel = document.getElementById("selectedJointLabel");
   if (jointSliders && jointLabel) {
@@ -990,11 +1193,66 @@ function initListReveals() {
       const curLabel = jointLabel.textContent || "";
       const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
       if (ready && curLabel !== lastJointLabel) {
+        playAnim(
+          jointLabel,
+          [
+            { opacity: 0.35, transform: "translate3d(6px, 0, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" }
+          ],
+          { duration: 220, easing: EASE_EXPO }
+        );
         runHorizontalCascade([{ el: jointSliders, tier: 0 }], 1, "joint-sliders");
       }
       lastJointLabel = curLabel;
     });
     moSliders.observe(jointSliders, { childList: true });
+  }
+
+  // Saved custom pose list: pop-in newly saved slot & settle smoothly on deletion
+  const customPoseList = document.getElementById("customPoseList");
+  if (customPoseList) {
+    const getSavedIds = () =>
+      Array.from(customPoseList.querySelectorAll(":scope > .saved-row")).map((r) => r.dataset.poseId || "");
+    let lastSavedIds = getSavedIds();
+    const moSaved = new MutationObserver(() => {
+      const nextIds = getSavedIds();
+      const ready = document.body.classList.contains("motion-ready") && !REDUCED_MOTION;
+      const savedPane = document.getElementById("poseSub-saved");
+      const posePane = document.getElementById("pane-pose");
+      const visible =
+        savedPane && savedPane.classList.contains("active") &&
+        posePane && posePane.classList.contains("active");
+
+      if (ready && visible) {
+        if (nextIds.length > lastSavedIds.length) {
+          const prevSet = new Set(lastSavedIds);
+          const rows = customPoseList.querySelectorAll(":scope > .saved-row");
+          rows.forEach((row) => {
+            if (!prevSet.has(row.dataset.poseId || "")) {
+              playAnim(
+                row,
+                [
+                  { opacity: 0, transform: "translate3d(0, -8px, 0) scale(0.96)" },
+                  { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }
+                ],
+                { duration: 260, easing: EASE_EXPO }
+              );
+            }
+          });
+        } else if (nextIds.length < lastSavedIds.length) {
+          playAnim(
+            customPoseList,
+            [
+              { opacity: 0.55, transform: "translate3d(0, 6px, 0)" },
+              { opacity: 1, transform: "translate3d(0, 0, 0)" }
+            ],
+            { duration: 220, easing: EASE_EXPO }
+          );
+        }
+      }
+      lastSavedIds = nextIds;
+    });
+    moSaved.observe(customPoseList, { childList: true });
   }
 }
 
@@ -1043,6 +1301,17 @@ function initActionMicroAnimations() {
   bindIconAnim("btnRandomPose", diceRoll, 420);
   bindIconAnim("btnMirrorPose", mirrorFlip, 400);
   bindIconAnim("btnUndoPose", undoKick, 340);
+  bindIconAnim("btnRedoPose", [
+    { transform: "translate3d(0, 0, 0) rotate(0deg)" },
+    { transform: "translate3d(3px, 0, 0) rotate(22deg)", offset: 0.28 },
+    { transform: "translate3d(0, 0, 0) rotate(0deg)" }
+  ], 340);
+  bindIconAnim("btnCamUndo", undoKick, 340);
+  bindIconAnim("btnSnapFloor", [
+    { transform: "translate3d(0, 0, 0)" },
+    { transform: "translate3d(0, 3px, 0)", offset: 0.35 },
+    { transform: "translate3d(0, 0, 0)" }
+  ], 300);
   bindIconAnim("btnLockView", lockSnap, 320);
   bindIconAnim("btnOverlaysMenu", lockSnap, 280);
   bindIconAnim("btnHudHelp", lockSnap, 280);
@@ -1107,6 +1376,9 @@ function bootMotion() {
   initActionMicroAnimations();
 
   window.addEventListener("chi3d-resize-end", () => {
+    syncGlidersIn(null, false);
+  });
+  window.addEventListener("chi3d-boot-ready", () => {
     syncGlidersIn(null, false);
   });
 

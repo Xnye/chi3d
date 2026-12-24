@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "xnye.chi3d",
   "name": "chi3d",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "minAppVersion": "1.13.0",
   "type": "script_js",
   "author": "Xnye",
@@ -16,7 +16,9 @@
     "pose",
     "mannequin",
     "reference",
-    "lighting"
+    "lighting",
+    "cel",
+    "cloth"
   ],
   "permissions": [
     "document_meta",
@@ -27,6 +29,9 @@
   "script": "scripts/main.js",
   "icon": "icon.png",
   "readme": "README.md",
+  "settings": {
+    "params": "settings.json"
+  },
   "i18n": {
     "zh-CN": "i18n/zh-CN.json"
   },
@@ -34,11 +39,12 @@
     {
       "id": "studio",
       "name": "chi3d 3D Studio",
-      "description": "3D pose mannequin, primitives, lighting & reference floating window",
+      "description": "3D pose mannequin, cloth workshop, lighting & reference floating window",
       "icon": "icon.png",
       "html": "ui/studio.html",
       "width": 340,
-      "height": 480
+      "height": 480,
+      "stylus": true
     }
   ],
   "actions": [
@@ -46,13 +52,24 @@
       "id": "openStudio",
       "name": "Open chi3d Studio",
       "description": "Open the chi3d 3D posing and reference panel",
-      "entry": "actionOpenStudio"
+      "entry": "actionOpenStudio",
+      "stylus": true
     },
     {
       "id": "toggleRefMode",
       "name": "Toggle Reference Mini-Window",
       "description": "Switch between Workshop Mode and compact Reference Mini-Window",
-      "entry": "actionToggleRefMode"
+      "entry": "actionToggleRefMode",
+      "stylus": true
+    },
+    {
+      "id": "peekRef",
+      "name": "Hold to Peek Reference",
+      "description": "Hold stylus side button or shortcut to peek chi3d near cursor; release to hide",
+      "entry": "actionPeekRefStart",
+      "mode": "hold",
+      "onRelease": "actionPeekRefEnd",
+      "stylus": true
     }
   ]
 }

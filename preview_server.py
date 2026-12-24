@@ -37,6 +37,7 @@ class PreviewHandler(http.server.SimpleHTTPRequestHandler):
         ".svg": "image/svg+xml",
         ".glb": "model/gltf-binary",
         ".vrm": "model/gltf-binary",
+        ".bin": "application/octet-stream",
     }
 
     def end_headers(self) -> None:

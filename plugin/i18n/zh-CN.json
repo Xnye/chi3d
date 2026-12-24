@@ -7,6 +7,26 @@
   },
   "actions": {
     "openStudio": "打开 chi3d 摆拍工坊",
-    "toggleRefMode": "切换工坊 / 纯参考小窗"
+    "toggleRefMode": "切换工坊 / 纯参考小窗",
+    "peekRef": "按住速览参考小窗（松手隐藏）"
+  },
+  "params": {
+    "language": "界面语言",
+    "touchDensity": "触控热区密度",
+    "autoMirrorSync": "自动跟随画布水平镜像",
+    "defaultGroundShadow": "默认显示柔和地面投影",
+    "defaultSobelInk": "导出默认叠加 Sobel 内轮廓线",
+    "autoSyncGuide": "移动镜头自动同步 3D 透视参考线"
+  },
+  "options": {
+    "language": {
+      "auto": "自动跟随系统",
+      "zh-CN": "简体中文",
+      "en": "English"
+    },
+    "touchDensity": {
+      "comfortable": "舒适（手写笔 / 触控推荐）",
+      "compact": "紧凑（高密度视图）"
+    }
   }
 }

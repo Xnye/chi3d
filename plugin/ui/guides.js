@@ -1,10 +1,11 @@
-// chi3d (xnye.chi3d) - Non-intrusive 3D Posing Guides:
+// chi3d (xnye.chi3d) v1.0.0 - Non-intrusive 3D Posing Guides:
 // 1. Center of Mass (CoM) weighted plumb line & ground projection target
 // 2. Ground contact shadows, grounded rings, floor-clip indicator & near-ground clearance lines
+// Supports BOTH procedural mannequins and GPU-DQS seamless CC0 human, skips celOutline clones,
+// scales contact thresholds with bodyScale, dirty-checks buffers, and exposes dispose().
 
 import * as THREE from "./vendor/three.module.min.js";
 
-// 14 normalized probe directions (6 axes + 8 diagonals) for tight convex surface sampling
 const PROBE_DIRS = [
   [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
   [0.57735, 0.57735, 0.57735], [0.57735, 0.57735, -0.57735],
@@ -13,9 +14,6 @@ const PROBE_DIRS = [
   [-0.57735, -0.57735, 0.57735], [-0.57735, -0.57735, -0.57735]
 ];
 
-// Key body parts tracked for ground contact & near-ground clearance
-// mode "mesh": sample actual surface meshes of that jointId
-// mode "joint": sample joint sphere center + radius (avoids forearm/shin duplicating hand/foot)
 const CONTACT_REGIONS = [
   { id: "head",    mode: "mesh",  baseRadius: 0.145, ringScale: 0.86, hoverMax: 0.38 },
   { id: "chest",   mode: "mesh",  baseRadius: 0.190, ringScale: 0.92, hoverMax: 0.34 },
@@ -30,14 +28,12 @@ const CONTACT_REGIONS = [
   { id: "rFoot",   mode: "mesh",  baseRadius: 0.125, ringScale: 0.88, hoverMax: 0.30 }
 ];
 
-// Ground thresholds (world units at 1.68m reference height; scaled by bodyScale)
-const GROUND_CONTACT_MAX_Y = 0.036;   // <= 3.6cm above ground counts as grounded
-const GROUND_CLIP_MIN_Y    = -0.055;  // < -5.5cm counts as noticeable floor clipping
+const GROUND_CONTACT_MAX_Y = 0.036;
+const GROUND_CLIP_MIN_Y    = -0.055;
 const DEFAULT_HOVER_MAX_Y  = 0.34;
-const SHADOW_MAX_Y         = 0.56;    // fade contact shadow completely by 56cm
-const PATCH_TOLERANCE_Y    = 0.026;   // vertices within 2.6cm of minY define contact patch XZ
+const SHADOW_MAX_Y         = 0.56;
+const PATCH_TOLERANCE_Y    = 0.026;
 
-// Palette presets for dark vs light studio backdrop
 const THEME_PALETTE = {
   dark: {
     comColor: 0xebb969,
@@ -80,10 +76,6 @@ function createSoftShadowTexture() {
   return tex;
 }
 
-/**
- * Extract up to 14 deduplicated extreme surface points of a mesh in its local space.
- * Gives fast, rotation-invariant surface min-Y queries (~0.02ms for the whole body).
- */
 function extractExtremeLocalPoints(geometry) {
   const posAttr = geometry && geometry.attributes && geometry.attributes.position;
   if (!posAttr || posAttr.count === 0) return [];
@@ -116,15 +108,10 @@ function extractExtremeLocalPoints(geometry) {
     const px = posAttr.getX(idx);
     const py = posAttr.getY(idx);
     const pz = posAttr.getZ(idx);
-    // Avoid near-duplicate vertices
     let dup = false;
     for (let j = 0; j < pts.length; j++) {
       const q = pts[j];
-      if (
-        Math.abs(q.x - px) < 1e-3 &&
-        Math.abs(q.y - py) < 1e-3 &&
-        Math.abs(q.z - pz) < 1e-3
-      ) {
+      if (Math.abs(q.x - px) < 1e-3 && Math.abs(q.y - py) < 1e-3 && Math.abs(q.z - pz) < 1e-3) {
         dup = true;
         break;
       }
@@ -143,21 +130,24 @@ export class PosingGuides {
 
     this._shadowTex = createSoftShadowTexture();
 
-    // Shared scratch math objects (zero per-frame allocations)
     this._v1 = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
     this._v3 = new THREE.Vector3();
     this._comPos = new THREE.Vector3();
+    this._lastComPos = new THREE.Vector3(NaN, NaN, NaN);
     this._box = new THREE.Box3();
     this._boxCenter = new THREE.Vector3();
     this._boxSize = new THREE.Vector3();
     this._hasCom = false;
+    this._subjectBoundsDirty = true;
+    this._humanSampleBuf = Array.from({ length: 16 }, () => new THREE.Vector3());
 
-    // Cached local extreme points per contact region: Map<regionId, Array<{ mesh, points }>>
     this._regionSamples = Object.create(null);
     this._isMannequin = false;
+    this._isSeamlessHuman = false;
+    this._geometries = [];
+    this._materials = [];
 
-    // Build scene sub-groups
     this.comGroup = this._buildComOverlay();
     this.comGroup.visible = false;
     this.scene.add(this.comGroup);
@@ -169,106 +159,88 @@ export class PosingGuides {
     this.setLightTheme(false);
   }
 
-  // ---- 1. Center of Mass Plumb Line Visuals ----
+  _trackGeo(g) {
+    this._geometries.push(g);
+    return g;
+  }
+
+  _trackMat(m) {
+    this._materials.push(m);
+    return m;
+  }
+
+  markSubjectDirty() {
+    this._subjectBoundsDirty = true;
+  }
 
   _buildComOverlay() {
     const group = new THREE.Group();
     group.name = "chi3d_com_guide";
 
-    // 3D CoM billboarded reticle (visible through torso via depthTest: false)
     const marker = new THREE.Group();
-    const outerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.90,
-      side: THREE.DoubleSide,
-      depthTest: false,
-      depthWrite: false
-    });
-    const outerRing = new THREE.Mesh(new THREE.RingGeometry(0.76, 1.0, 28), outerRingMat);
+    const outerRingMat = this._trackMat(new THREE.MeshBasicMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.90,
+      side: THREE.DoubleSide, depthTest: false, depthWrite: false
+    }));
+    const outerRing = new THREE.Mesh(this._trackGeo(new THREE.RingGeometry(0.76, 1.0, 28)), outerRingMat);
     outerRing.renderOrder = 95;
 
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3dc,
-      transparent: true,
-      opacity: 0.94,
-      side: THREE.DoubleSide,
-      depthTest: false,
-      depthWrite: false
-    });
-    const coreDot = new THREE.Mesh(new THREE.CircleGeometry(0.24, 16), coreMat);
+    const coreMat = this._trackMat(new THREE.MeshBasicMaterial({
+      color: 0xfff3dc, transparent: true, opacity: 0.94,
+      side: THREE.DoubleSide, depthTest: false, depthWrite: false
+    }));
+    const coreDot = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(0.24, 16)), coreMat);
     coreDot.renderOrder = 96;
 
-    const markerCrossGeo = new THREE.BufferGeometry().setFromPoints([
+    const markerCrossGeo = this._trackGeo(new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(-1.45, 0, 0), new THREE.Vector3(-0.62, 0, 0),
       new THREE.Vector3(0.62, 0, 0),  new THREE.Vector3(1.45, 0, 0),
       new THREE.Vector3(0, -1.45, 0), new THREE.Vector3(0, -0.62, 0),
       new THREE.Vector3(0, 0.62, 0),  new THREE.Vector3(0, 1.45, 0)
-    ]);
-    const markerCrossMat = new THREE.LineBasicMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.9,
-      depthTest: false,
-      depthWrite: false
-    });
+    ]));
+    const markerCrossMat = this._trackMat(new THREE.LineBasicMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false
+    }));
     const markerCross = new THREE.LineSegments(markerCrossGeo, markerCrossMat);
     markerCross.renderOrder = 95;
 
     marker.add(outerRing, coreDot, markerCross);
     group.add(marker);
 
-    // Dashed vertical plumb line from CoM to ground y = 0.002
-    const plumbGeo = new THREE.BufferGeometry();
+    const plumbGeo = this._trackGeo(new THREE.BufferGeometry());
     plumbGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 1, 0, 0, 0.002, 0], 3));
-    const plumbMat = new THREE.LineDashedMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.88,
-      dashSize: 0.042,
-      gapSize: 0.028,
-      depthWrite: false
-    });
+    const plumbMat = this._trackMat(new THREE.LineDashedMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.88,
+      dashSize: 0.042, gapSize: 0.028, depthWrite: false
+    }));
     const plumbLine = new THREE.Line(plumbGeo, plumbMat);
     plumbLine.renderOrder = 92;
     group.add(plumbLine);
 
-    // Ground projection target (ring + dot + cardinal ticks lying flat on y = 0.003)
     const groundTarget = new THREE.Group();
-    const gRingMat = new THREE.MeshBasicMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const gRing = new THREE.Mesh(new THREE.RingGeometry(0.058, 0.072, 32), gRingMat);
+    const gRingMat = this._trackMat(new THREE.MeshBasicMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false
+    }));
+    const gRing = new THREE.Mesh(this._trackGeo(new THREE.RingGeometry(0.058, 0.072, 32)), gRingMat);
     gRing.rotation.x = -Math.PI / 2;
     gRing.renderOrder = 91;
 
-    const gInnerDotMat = new THREE.MeshBasicMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const gInnerDot = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), gInnerDotMat);
+    const gInnerDotMat = this._trackMat(new THREE.MeshBasicMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false
+    }));
+    const gInnerDot = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(0.018, 16)), gInnerDotMat);
     gInnerDot.rotation.x = -Math.PI / 2;
     gInnerDot.renderOrder = 92;
 
-    const tickGeo = new THREE.BufferGeometry().setFromPoints([
+    const tickGeo = this._trackGeo(new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(-0.125, 0, 0), new THREE.Vector3(-0.076, 0, 0),
       new THREE.Vector3(0.076, 0, 0),  new THREE.Vector3(0.125, 0, 0),
       new THREE.Vector3(0, 0, -0.125), new THREE.Vector3(0, 0, -0.076),
       new THREE.Vector3(0, 0, 0.076),  new THREE.Vector3(0, 0, 0.125)
-    ]);
-    const tickMat = new THREE.LineBasicMaterial({
-      color: 0xebb969,
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false
-    });
+    ]));
+    const tickMat = this._trackMat(new THREE.LineBasicMaterial({
+      color: 0xebb969, transparent: true, opacity: 0.82, depthWrite: false
+    }));
     const gTicks = new THREE.LineSegments(tickGeo, tickMat);
     gTicks.renderOrder = 91;
 
@@ -276,95 +248,62 @@ export class PosingGuides {
     group.add(groundTarget);
 
     this._com = {
-      marker,
-      outerRingMat,
-      coreMat,
-      markerCrossMat,
-      plumbLine,
-      plumbGeo,
-      plumbMat,
-      groundTarget,
-      gRingMat,
-      gInnerDotMat,
-      tickMat
+      marker, outerRingMat, coreMat, markerCrossMat,
+      plumbLine, plumbGeo, plumbMat, groundTarget, gRingMat, gInnerDotMat, tickMat
     };
     return group;
   }
-
-  // ---- 2. Ground Contact Shadow & Clearance Visuals ----
 
   _buildContactOverlay() {
     const group = new THREE.Group();
     group.name = "chi3d_contact_guide";
 
-    const shadowGeo = new THREE.PlaneGeometry(2, 2);
+    const shadowGeo = this._trackGeo(new THREE.PlaneGeometry(2, 2));
     shadowGeo.rotateX(-Math.PI / 2);
 
-    const ringGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+    const ringGeo = this._trackGeo(new THREE.RingGeometry(0.84, 1.0, 28));
     ringGeo.rotateX(-Math.PI / 2);
 
-    const floorDotGeo = new THREE.RingGeometry(0.52, 1.0, 20);
+    const floorDotGeo = this._trackGeo(new THREE.RingGeometry(0.52, 1.0, 20));
     floorDotGeo.rotateX(-Math.PI / 2);
 
-    const topDotGeo = new THREE.CircleGeometry(1.0, 14);
+    const topDotGeo = this._trackGeo(new THREE.CircleGeometry(1.0, 14));
 
     this._contactSlots = [];
-    // Allocate 11 slots for mannequin regions (slot 0 also reused for non-mannequin fallback)
     for (let i = 0; i < CONTACT_REGIONS.length; i++) {
-      const shadowMat = new THREE.MeshBasicMaterial({
-        color: 0x05080c,
-        map: this._shadowTex,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false
-      });
+      const shadowMat = this._trackMat(new THREE.MeshBasicMaterial({
+        color: 0x05080c, map: this._shadowTex, transparent: true, opacity: 0, depthWrite: false
+      }));
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.renderOrder = 2;
       shadow.visible = false;
 
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0x66c49e,
-        transparent: true,
-        opacity: 0.86,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
+      const ringMat = this._trackMat(new THREE.MeshBasicMaterial({
+        color: 0x66c49e, transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false
+      }));
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.renderOrder = 90;
       ring.visible = false;
 
-      const dropGeo = new THREE.BufferGeometry();
+      const dropGeo = this._trackGeo(new THREE.BufferGeometry());
       dropGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0.2, 0, 0, 0.002, 0], 3));
-      const dropMat = new THREE.LineDashedMaterial({
-        color: 0x90bce0,
-        transparent: true,
-        opacity: 0.72,
-        dashSize: 0.022,
-        gapSize: 0.018,
-        depthWrite: false
-      });
+      const dropMat = this._trackMat(new THREE.LineDashedMaterial({
+        color: 0x90bce0, transparent: true, opacity: 0.72, dashSize: 0.022, gapSize: 0.018, depthWrite: false
+      }));
       const dropLine = new THREE.Line(dropGeo, dropMat);
       dropLine.renderOrder = 89;
       dropLine.visible = false;
 
-      const floorDotMat = new THREE.MeshBasicMaterial({
-        color: 0x90bce0,
-        transparent: true,
-        opacity: 0.76,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
+      const floorDotMat = this._trackMat(new THREE.MeshBasicMaterial({
+        color: 0x90bce0, transparent: true, opacity: 0.76, side: THREE.DoubleSide, depthWrite: false
+      }));
       const floorDot = new THREE.Mesh(floorDotGeo, floorDotMat);
       floorDot.renderOrder = 90;
       floorDot.visible = false;
 
-      const topDotMat = new THREE.MeshBasicMaterial({
-        color: 0xbfe0fa,
-        transparent: true,
-        opacity: 0.86,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
+      const topDotMat = this._trackMat(new THREE.MeshBasicMaterial({
+        color: 0xbfe0fa, transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false
+      }));
       const topDot = new THREE.Mesh(topDotGeo, topDotMat);
       topDot.renderOrder = 91;
       topDot.visible = false;
@@ -378,14 +317,13 @@ export class PosingGuides {
         floorDot, floorDotMat,
         topDot, topDotMat,
         topPos: new THREE.Vector3(),
+        lastDrop: new THREE.Vector3(NaN, NaN, NaN),
         hasHoverTop: false
       });
     }
 
     return group;
   }
-
-  // ---- Configuration API ----
 
   setShowCom(show) {
     this.showCom = !!show;
@@ -417,12 +355,12 @@ export class PosingGuides {
     }
   }
 
-  /**
-   * Rebuild cached local extreme surface points whenever subject geometry changes.
-   */
   indexSubject(subjectGroup, modelId) {
     this._regionSamples = Object.create(null);
     this._isMannequin = modelId === "mannequin";
+    this._isSeamlessHuman = false;
+    this._subjectBoundsDirty = true;
+    this._lastComPos.set(NaN, NaN, NaN);
     if (!this._isMannequin || !subjectGroup) return;
 
     const trackedMeshIds = new Set(
@@ -430,7 +368,11 @@ export class PosingGuides {
     );
     subjectGroup.traverse((node) => {
       if (!node.isMesh || !node.geometry) return;
-      if (node.userData && node.userData.isWireOverlay) return;
+      if (node.userData && (node.userData.isWireOverlay || node.userData.isCelOutline)) return;
+      if (node.userData && node.userData.isSeamlessHuman) {
+        this._isSeamlessHuman = true;
+        return;
+      }
       const jid = node.userData && node.userData.jointId;
       if (!jid || !trackedMeshIds.has(jid)) return;
       const pts = extractExtremeLocalPoints(node.geometry);
@@ -440,9 +382,57 @@ export class PosingGuides {
     });
   }
 
-  // ---- Pose / Geometry Evaluation ----
+  /** Compute exact lowest world-space Y across the current subject (used by Snap-to-Floor). */
+  computeLowestSurfaceY(ctx) {
+    if (!ctx || !ctx.subjectGroup) return 0;
+    ctx.subjectGroup.updateMatrixWorld(true);
 
-  _computeMannequinCom(joints, prop, outVec) {
+    if (this._isMannequin && this._isSeamlessHuman && ctx.mannequinDeformer && typeof ctx.mannequinDeformer.computeLowestSurfaceY === "function") {
+      return ctx.mannequinDeformer.computeLowestSurfaceY();
+    }
+
+    if (this._isMannequin) {
+      let minY = Infinity;
+      const bodyScale = ctx.mannequinProportion ? Math.max(0.50, Math.min(1.15, ctx.mannequinProportion.totalHeight / 1.68)) : 1.0;
+      for (let i = 0; i < CONTACT_REGIONS.length; i++) {
+        const reg = CONTACT_REGIONS[i];
+        if (reg.mode === "joint") {
+          const joint = ctx.mannequinJoints && ctx.mannequinJoints[reg.id];
+          if (joint) {
+            joint.getWorldPosition(this._v1);
+            const y = this._v1.y - (reg.jointR || 0.04) * Math.max(0.75, bodyScale);
+            if (y < minY) minY = y;
+          }
+          continue;
+        }
+        const entries = this._regionSamples[reg.id];
+        if (!entries) continue;
+        for (let e = 0; e < entries.length; e++) {
+          const { mesh, points } = entries[e];
+          const mw = mesh.matrixWorld;
+          for (let p = 0; p < points.length; p++) {
+            this._v1.copy(points[p]).applyMatrix4(mw);
+            if (this._v1.y < minY) minY = this._v1.y;
+          }
+        }
+      }
+      if (Number.isFinite(minY)) return minY;
+    }
+
+    this._computeCleanSubjectBox(ctx.subjectGroup);
+    return this._box.isEmpty() ? 0 : this._box.min.y;
+  }
+
+  _computeCleanSubjectBox(subjectGroup) {
+    this._box.makeEmpty();
+    subjectGroup.traverse((node) => {
+      if (!node.isMesh || !node.visible) return;
+      if (node.userData && (node.userData.isWireOverlay || node.userData.isCelOutline)) return;
+      this._box.expandByObject(node);
+    });
+  }
+
+  _computeMannequinCom(joints, prop, deformer, outVec) {
     if (!joints || !joints.pelvis) return false;
     const ratio = (prop && prop.ratio) || 6.5;
     const headScale = Math.max(0.85, Math.min(3.2, Math.pow(7.0 / ratio, 1.35)));
@@ -451,18 +441,22 @@ export class PosingGuides {
     const handLocalY = prop ? -prop.handLen * 0.45 : -0.07;
     const footLocalY = prop ? -prop.footH * 0.55 : -0.04;
     const footLocalZ = prop ? prop.footLen * 0.24 : 0.05;
+    const hasVisualJoint = deformer && typeof deformer.getVisualJointWorldPosition === "function";
+
+    const getJPos = (id, out) => {
+      if (hasVisualJoint && deformer.getVisualJointWorldPosition(id, out)) return true;
+      const j = joints[id];
+      if (!j) return false;
+      j.getWorldPosition(out);
+      return true;
+    };
 
     let sumX = 0, sumY = 0, sumZ = 0, sumW = 0;
     const accum = (v, w) => {
-      sumX += v.x * w;
-      sumY += v.y * w;
-      sumZ += v.z * w;
-      sumW += w;
+      sumX += v.x * w; sumY += v.y * w; sumZ += v.z * w; sumW += w;
     };
-    const accumMid = (jA, jB, t, w) => {
-      if (!jA || !jB) return;
-      jA.getWorldPosition(this._v1);
-      jB.getWorldPosition(this._v2);
+    const accumMid = (idA, idB, t, w) => {
+      if (!getJPos(idA, this._v1) || !getJPos(idB, this._v2)) return;
       this._v1.lerp(this._v2, t);
       accum(this._v1, w);
     };
@@ -473,25 +467,22 @@ export class PosingGuides {
       accum(this._v1, w);
     };
 
-    // Trunk & Head (anatomical Winter/Dempster weights, head scaled for head-body ratio)
     accumLocal(joints.pelvis, 0, 0, 0, 0.142);
-    accumMid(joints.spine, joints.chest, 0.5, 0.139);
+    accumMid("spine", "chest", 0.5, 0.139);
     accumLocal(joints.chest, 0, chestH * 0.52, 0, 0.216);
     accumLocal(joints.head, 0, headLocalY, 0.01, 0.081 * headScale);
 
-    // Arms (L & R)
-    accumMid(joints.lShoulder, joints.lElbow, 0.44, 0.028);
-    accumMid(joints.rShoulder, joints.rElbow, 0.44, 0.028);
-    accumMid(joints.lElbow, joints.lHand, 0.43, 0.016);
-    accumMid(joints.rElbow, joints.rHand, 0.43, 0.016);
-    accumLocal(joints.lHand, 0, handLocalY, 0, 0.006);
-    accumLocal(joints.rHand, 0, handLocalY, 0, 0.006);
+    accumMid("lShoulder", "lElbow", 0.44, 0.028);
+    accumMid("rShoulder", "rElbow", 0.44, 0.028);
+    accumMid("lElbow", "lHand", 0.43, 0.016);
+    accumMid("rElbow", "rHand", 0.43, 0.016);
+    if (getJPos("lHand", this._v1)) accum(this._v1, 0.006);
+    if (getJPos("rHand", this._v1)) accum(this._v1, 0.006);
 
-    // Legs (L & R)
-    accumMid(joints.lHip, joints.lKnee, 0.43, 0.100);
-    accumMid(joints.rHip, joints.rKnee, 0.43, 0.100);
-    accumMid(joints.lKnee, joints.lFoot, 0.43, 0.0465);
-    accumMid(joints.rKnee, joints.rFoot, 0.43, 0.0465);
+    accumMid("lHip", "lKnee", 0.43, 0.100);
+    accumMid("rHip", "rKnee", 0.43, 0.100);
+    accumMid("lKnee", "lFoot", 0.43, 0.0465);
+    accumMid("rKnee", "rFoot", 0.43, 0.0465);
     accumLocal(joints.lFoot, 0, footLocalY, footLocalZ, 0.0145);
     accumLocal(joints.rFoot, 0, footLocalY, footLocalZ, 0.0145);
 
@@ -509,9 +500,12 @@ export class PosingGuides {
 
     let ok = false;
     if (ctx.modelId === "mannequin") {
-      ok = this._computeMannequinCom(ctx.mannequinJoints, ctx.mannequinProportion, this._comPos);
+      ok = this._computeMannequinCom(ctx.mannequinJoints, ctx.mannequinProportion, ctx.mannequinDeformer, this._comPos);
     } else if (ctx.subjectGroup) {
-      this._box.setFromObject(ctx.subjectGroup);
+      if (this._subjectBoundsDirty) {
+        this._computeCleanSubjectBox(ctx.subjectGroup);
+        this._subjectBoundsDirty = false;
+      }
       if (!this._box.isEmpty()) {
         this._box.getCenter(this._comPos);
         ok = true;
@@ -525,22 +519,26 @@ export class PosingGuides {
     }
 
     const { x, y, z } = this._comPos;
-    this._com.marker.position.set(x, y, z);
-
-    const posAttr = this._com.plumbGeo.attributes.position;
-    posAttr.setXYZ(0, x, y, z);
-    posAttr.setXYZ(1, x, 0.002, z);
-    posAttr.needsUpdate = true;
-    this._com.plumbLine.computeLineDistances();
-
-    this._com.groundTarget.position.set(x, 0.003, z);
+    if (
+      Math.abs(x - this._lastComPos.x) > 1e-5 ||
+      Math.abs(y - this._lastComPos.y) > 1e-5 ||
+      Math.abs(z - this._lastComPos.z) > 1e-5
+    ) {
+      this._lastComPos.set(x, y, z);
+      this._com.marker.position.set(x, y, z);
+      const posAttr = this._com.plumbGeo.attributes.position;
+      posAttr.setXYZ(0, x, y, z);
+      posAttr.setXYZ(1, x, 0.002, z);
+      posAttr.needsUpdate = true;
+      this._com.plumbLine.computeLineDistances();
+      this._com.groundTarget.position.set(x, 0.003, z);
+    }
     this.comGroup.visible = true;
   }
 
-  _applyContactSlot(slot, cx, cz, minY, baseRadius, ringScale, palette, hoverMaxY, shadowMaxY) {
+  _applyContactSlot(slot, cx, cz, minY, baseRadius, ringScale, palette, hoverMaxY, shadowMaxY, contactMaxY, clipMinY) {
     slot.hasHoverTop = false;
 
-    // 1. Soft contact shadow on ground plane
     if (minY <= shadowMaxY) {
       const h = Math.max(0, minY);
       const t = h / shadowMaxY;
@@ -558,9 +556,7 @@ export class PosingGuides {
       slot.shadow.visible = false;
     }
 
-    // 2. Grounded ring / floor-clip ring / near-ground vertical clearance drop-line
-    if (minY < GROUND_CLIP_MIN_Y) {
-      // Clipping slightly below floor: subtle warm coral ring
+    if (minY < clipMinY) {
       const rad = baseRadius * ringScale * 0.72;
       slot.ring.position.set(cx, 0.0026, cz);
       slot.ring.scale.set(rad, 1, rad);
@@ -570,9 +566,8 @@ export class PosingGuides {
       slot.dropLine.visible = false;
       slot.floorDot.visible = false;
       slot.topDot.visible = false;
-    } else if (minY <= GROUND_CONTACT_MAX_Y) {
-      // Grounded: clean teal contact ring
-      const closeness = 1 - Math.max(0, minY) / GROUND_CONTACT_MAX_Y;
+    } else if (minY <= contactMaxY) {
+      const closeness = 1 - Math.max(0, minY) / Math.max(1e-4, contactMaxY);
       const rad = baseRadius * ringScale * (0.64 + 0.14 * closeness);
       slot.ring.position.set(cx, 0.0026, cz);
       slot.ring.scale.set(rad, 1, rad);
@@ -583,18 +578,24 @@ export class PosingGuides {
       slot.floorDot.visible = false;
       slot.topDot.visible = false;
     } else if (minY <= hoverMaxY) {
-      // Near-ground hover: subtle vertical clearance line + endpoints
       const fadeStart = hoverMaxY * 0.55;
       const fade = 1 - Math.max(0, (minY - fadeStart) / Math.max(0.05, hoverMaxY - fadeStart));
       const opacityMul = Math.max(0.32, Math.min(1.0, fade));
 
       slot.ring.visible = false;
 
-      const posAttr = slot.dropGeo.attributes.position;
-      posAttr.setXYZ(0, cx, minY, cz);
-      posAttr.setXYZ(1, cx, 0.002, cz);
-      posAttr.needsUpdate = true;
-      slot.dropLine.computeLineDistances();
+      if (
+        Math.abs(cx - slot.lastDrop.x) > 1e-5 ||
+        Math.abs(minY - slot.lastDrop.y) > 1e-5 ||
+        Math.abs(cz - slot.lastDrop.z) > 1e-5
+      ) {
+        slot.lastDrop.set(cx, minY, cz);
+        const posAttr = slot.dropGeo.attributes.position;
+        posAttr.setXYZ(0, cx, minY, cz);
+        posAttr.setXYZ(1, cx, 0.002, cz);
+        posAttr.needsUpdate = true;
+        slot.dropLine.computeLineDistances();
+      }
       slot.dropMat.opacity = 0.76 * opacityMul;
       slot.dropLine.visible = true;
 
@@ -637,7 +638,13 @@ export class PosingGuides {
     if (this._isMannequin) {
       const prop = ctx.mannequinProportion;
       const bodyScale = prop ? Math.max(0.50, Math.min(1.15, prop.totalHeight / 1.68)) : 1.0;
+      const threshScale = Math.max(0.55, bodyScale);
       const shadowMaxY = SHADOW_MAX_Y * bodyScale;
+      const contactMaxY = GROUND_CONTACT_MAX_Y * threshScale;
+      const clipMinY = GROUND_CLIP_MIN_Y * threshScale;
+      const patchTol = PATCH_TOLERANCE_Y * threshScale;
+      const deformer = ctx.mannequinDeformer;
+      const useHumanSampler = this._isSeamlessHuman && deformer && typeof deformer.sampleRegionWorldPoints === "function";
 
       for (let i = 0; i < this._contactSlots.length; i++) {
         const slot = this._contactSlots[i];
@@ -646,14 +653,51 @@ export class PosingGuides {
         const rad = reg.baseRadius * Math.max(0.68, bodyScale);
 
         if (reg.mode === "joint") {
-          const joint = ctx.mannequinJoints && ctx.mannequinJoints[reg.id];
-          if (!joint) {
+          const gotVis = deformer && typeof deformer.getVisualJointWorldPosition === "function" && deformer.getVisualJointWorldPosition(reg.id, this._v1);
+          if (!gotVis) {
+            const joint = ctx.mannequinJoints && ctx.mannequinJoints[reg.id];
+            if (!joint) {
+              this._hideSlot(slot);
+              continue;
+            }
+            joint.getWorldPosition(this._v1);
+          }
+          const jr = (reg.jointR || 0.04) * Math.max(0.75, bodyScale);
+          this._applyContactSlot(slot, this._v1.x, this._v1.z, this._v1.y - jr, rad, reg.ringScale, palette, hoverMaxY, shadowMaxY, contactMaxY, clipMinY);
+          continue;
+        }
+
+        // Fast GPU-DQS seamless human path (~14 pre-indexed extreme vertices per region)
+        if (useHumanSampler) {
+          const cntPts = deformer.sampleRegionWorldPoints(reg.id, this._humanSampleBuf);
+          if (cntPts === 0) {
             this._hideSlot(slot);
             continue;
           }
-          joint.getWorldPosition(this._v1);
-          const jr = (reg.jointR || 0.04) * Math.max(0.75, bodyScale);
-          this._applyContactSlot(slot, this._v1.x, this._v1.z, this._v1.y - jr, rad, reg.ringScale, palette, hoverMaxY, shadowMaxY);
+          let minY = Infinity;
+          for (let p = 0; p < cntPts; p++) {
+            const y = this._humanSampleBuf[p].y;
+            if (y < minY) minY = y;
+          }
+          if (!Number.isFinite(minY)) {
+            this._hideSlot(slot);
+            continue;
+          }
+          let sumX = 0, sumZ = 0, cnt = 0;
+          const yCut = minY + patchTol;
+          for (let p = 0; p < cntPts; p++) {
+            const v = this._humanSampleBuf[p];
+            if (v.y <= yCut) {
+              sumX += v.x;
+              sumZ += v.z;
+              cnt++;
+            }
+          }
+          if (cnt === 0) {
+            this._hideSlot(slot);
+            continue;
+          }
+          this._applyContactSlot(slot, sumX / cnt, sumZ / cnt, minY, rad, reg.ringScale, palette, hoverMaxY, shadowMaxY, contactMaxY, clipMinY);
           continue;
         }
 
@@ -663,7 +707,6 @@ export class PosingGuides {
           continue;
         }
 
-        // Pass 1: exact minimum Y across all cached surface sample points in this region
         let minY = Infinity;
         for (let e = 0; e < entries.length; e++) {
           const { mesh, points } = entries[e];
@@ -678,9 +721,8 @@ export class PosingGuides {
           continue;
         }
 
-        // Pass 2: average XZ of lowest surface points to center indicator under actual contact patch
         let sumX = 0, sumZ = 0, cnt = 0;
-        const yCut = minY + PATCH_TOLERANCE_Y;
+        const yCut = minY + patchTol;
         for (let e = 0; e < entries.length; e++) {
           const { mesh, points } = entries[e];
           const mw = mesh.matrixWorld;
@@ -698,18 +740,18 @@ export class PosingGuides {
           continue;
         }
 
-        const cx = sumX / cnt;
-        const cz = sumZ / cnt;
-        this._applyContactSlot(slot, cx, cz, minY, rad, reg.ringScale, palette, hoverMaxY, shadowMaxY);
+        this._applyContactSlot(slot, sumX / cnt, sumZ / cnt, minY, rad, reg.ringScale, palette, hoverMaxY, shadowMaxY, contactMaxY, clipMinY);
       }
       this.contactGroup.visible = true;
     } else if (ctx.subjectGroup) {
-      // Generic fallback for primitives, head/hand/foot detail models, and external GLB/VRM/OBJ
       for (let i = 1; i < this._contactSlots.length; i++) {
         this._hideSlot(this._contactSlots[i]);
       }
       const slot = this._contactSlots[0];
-      this._box.setFromObject(ctx.subjectGroup);
+      if (this._subjectBoundsDirty) {
+        this._computeCleanSubjectBox(ctx.subjectGroup);
+        this._subjectBoundsDirty = false;
+      }
       if (this._box.isEmpty()) {
         this._hideSlot(slot);
         this.contactGroup.visible = false;
@@ -727,7 +769,9 @@ export class PosingGuides {
         0.92,
         palette,
         DEFAULT_HOVER_MAX_Y,
-        SHADOW_MAX_Y
+        SHADOW_MAX_Y,
+        GROUND_CONTACT_MAX_Y,
+        GROUND_CLIP_MIN_Y
       );
       this.contactGroup.visible = true;
     } else {
@@ -735,9 +779,6 @@ export class PosingGuides {
     }
   }
 
-  /**
-   * Recompute guide geometry and billboard orientations for the current render frame.
-   */
   update(ctx, camera, forceHide = false) {
     if (forceHide || (!this.showCom && !this.showGroundContact)) {
       this.comGroup.visible = false;
@@ -777,5 +818,15 @@ export class PosingGuides {
         slot.topDot.scale.setScalar(s);
       }
     }
+  }
+
+  dispose() {
+    this.scene.remove(this.comGroup);
+    this.scene.remove(this.contactGroup);
+    for (const g of this._geometries) g.dispose();
+    for (const m of this._materials) m.dispose();
+    if (this._shadowTex) this._shadowTex.dispose();
+    this._geometries.length = 0;
+    this._materials.length = 0;
   }
 }
